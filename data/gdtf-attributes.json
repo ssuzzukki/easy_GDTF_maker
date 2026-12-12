@@ -1,0 +1,2515 @@
+{
+  "attributes": [
+    {
+      "name": "Dimmer",
+      "pretty": "Dim",
+      "feature": "Dimmer.Dimmer",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Dimmer",
+      "definition": "Controls the intensity of a fixture."
+    },
+    {
+      "name": "Pan",
+      "pretty": "P",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "Angle",
+      "activationGroup": "PanTilt",
+      "label": "Pan",
+      "definition": "Controls the fixture's sideward movement (horizontal axis)."
+    },
+    {
+      "name": "Tilt",
+      "pretty": "T",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "Angle",
+      "activationGroup": "PanTilt",
+      "label": "Tilt",
+      "definition": "Controls the fixture's upward and the downward movement (vertical axis)."
+    },
+    {
+      "name": "PanRotate",
+      "pretty": "P Rotate",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "",
+      "label": "Pan Rotate",
+      "definition": "Controls the speed of the fixture's continuous pan movement (horizontal axis)."
+    },
+    {
+      "name": "TiltRotate",
+      "pretty": "T Rotate",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "",
+      "label": "Tilt Rotate",
+      "definition": "Controls the speed of the fixture's continuous tilt movement (vertical axis)."
+    },
+    {
+      "name": "PositionEffect",
+      "pretty": "Pos FX",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Position Effect",
+      "definition": "Selects the predefined position effects that are built into the fixture."
+    },
+    {
+      "name": "PositionEffectRate",
+      "pretty": "Pos FX Rate",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Position Effect Rate",
+      "definition": "Controls the speed of the predefined position effects that are built into the fixture."
+    },
+    {
+      "name": "PositionEffectFade",
+      "pretty": "Pos FX Fade",
+      "feature": "Position.PanTilt",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Position Effect Fade",
+      "definition": "Snaps or smooth fades with timing in running predefined position effects."
+    },
+    {
+      "name": "XYZ_X",
+      "pretty": "X",
+      "feature": "Position.XYZ",
+      "physicalUnit": "Length",
+      "activationGroup": "XYZ",
+      "label": "XYZ X",
+      "definition": "Defines a fixture’s x-coordinate within an XYZ coordinate system."
+    },
+    {
+      "name": "XYZ_Y",
+      "pretty": "Y",
+      "feature": "Position.XYZ",
+      "physicalUnit": "Length",
+      "activationGroup": "XYZ",
+      "label": "XYZ Y",
+      "definition": "Defines a fixture’s y-coordinate within an XYZ coordinate system."
+    },
+    {
+      "name": "XYZ_Z",
+      "pretty": "Z",
+      "feature": "Position.XYZ",
+      "physicalUnit": "Length",
+      "activationGroup": "XYZ",
+      "label": "XYZ Z",
+      "definition": "Defines a fixture‘s z-coordinate within an XYZ coordinate system."
+    },
+    {
+      "name": "Rot_X",
+      "pretty": "Rot X",
+      "feature": "Position.Rotation",
+      "physicalUnit": "Angle",
+      "activationGroup": "Rot_XYZ",
+      "label": "Rot X",
+      "definition": "Defines rotation around X axis."
+    },
+    {
+      "name": "Rot_Y",
+      "pretty": "Rot Y",
+      "feature": "Position.Rotation",
+      "physicalUnit": "Angle",
+      "activationGroup": "Rot_XYZ",
+      "label": "Rot Y",
+      "definition": "Defines rotation around Y axis."
+    },
+    {
+      "name": "Rot_Z",
+      "pretty": "Rot Z",
+      "feature": "Position.Rotation",
+      "physicalUnit": "Angle",
+      "activationGroup": "Rot_XYZ",
+      "label": "Rot Z",
+      "definition": "Defines rotation around Z axis."
+    },
+    {
+      "name": "Scale_X",
+      "pretty": "Scale X",
+      "feature": "Position.Scale",
+      "physicalUnit": "Percent",
+      "activationGroup": "Scale_XYZ",
+      "label": "Scale X",
+      "definition": "Scaling on X axis."
+    },
+    {
+      "name": "Scale_Y",
+      "pretty": "Scale Y",
+      "feature": "Position.Scale",
+      "physicalUnit": "Percent",
+      "activationGroup": "Scale_XYZ",
+      "label": "Scale Y",
+      "definition": "Scaling on Y axis."
+    },
+    {
+      "name": "Scale_Z",
+      "pretty": "Scale Z",
+      "feature": "Position.Scale",
+      "physicalUnit": "Percent",
+      "activationGroup": "Scale_XYZ",
+      "label": "Scale Z",
+      "definition": "Scaling on Y axis."
+    },
+    {
+      "name": "Scale_XYZ",
+      "pretty": "Scale XYZ",
+      "feature": "Position.Scale",
+      "physicalUnit": "Percent",
+      "activationGroup": "Scale_XYZ",
+      "label": "Scale XYZ",
+      "definition": "Unified scaling on all axis."
+    },
+    {
+      "name": "Gobo(n)",
+      "pretty": "G(n)",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo",
+      "definition": "The fixture’s gobo wheel (n). This is the main attribute of gobo wheel’s (n) wheel control. Selects gobos in gobo wheel (n). A different channel function sets the angle of the indexed position in the selected gobo or the angular speed of its continuous rotation."
+    },
+    {
+      "name": "Gobo(n)SelectSpin",
+      "pretty": "Select Spin",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Select Spin",
+      "definition": "Selects gobos whose rotation is continuous in gobo wheel (n) and controls the angular speed of the gobo’s spin within the same channel function. If there is more than one gobo wheel the wild-card (n) will be incremented and the number then indicates which wheel will be controlled."
+    },
+    {
+      "name": "Gobo(n)SelectShake",
+      "pretty": "Select Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Select Shake",
+      "definition": "Selects gobos which shake in gobo wheel (n) and controls the frequency of the gobo’s shake within the same channel function."
+    },
+    {
+      "name": "Gobo(n)SelectEffects",
+      "pretty": "Select Effects",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Select Effects",
+      "definition": "Selects gobos which run effects in gobo wheel (n)."
+    },
+    {
+      "name": "Gobo(n)WheelIndex",
+      "pretty": "Wheel Index",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Angle",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Wheel Index",
+      "definition": "Controls angle of indexed rotation of gobo wheel (n)."
+    },
+    {
+      "name": "Gobo(n)WheelSpin",
+      "pretty": "Wheel Spin",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Wheel Spin",
+      "definition": "Controls the speed and direction of continuous rotation of gobo wheel (n)."
+    },
+    {
+      "name": "Gobo(n)WheelShake",
+      "pretty": "Wheel Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Wheel Shake",
+      "definition": "Controls frequency of the shake of gobo wheel (n)."
+    },
+    {
+      "name": "Gobo(n)WheelRandom",
+      "pretty": "Wheel Random",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Wheel Random",
+      "definition": "Controls speed of gobo wheel´s (n) random gobo slot selection."
+    },
+    {
+      "name": "Gobo(n)WheelAudio",
+      "pretty": "Wheel Audio",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "Gobo(n)",
+      "label": "Gobo Wheel Audio",
+      "definition": "Controls audio-controlled functionality of gobo wheel (n)."
+    },
+    {
+      "name": "Gobo(n)Pos",
+      "pretty": "G(n) <>",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Angle",
+      "activationGroup": "Gobo(n)Pos",
+      "label": "Gobo Pos",
+      "definition": "Controls angle of indexed rotation of gobos in gobo wheel (n). This is the main attribute of gobo wheel’s (n) wheel slot control."
+    },
+    {
+      "name": "Gobo(n)PosRotate",
+      "pretty": "Rotate",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "Gobo(n)Pos",
+      "label": "Gobo Pos Rotate",
+      "definition": "Controls the speed and direction of continuous rotation of gobos in gobo wheel (n)."
+    },
+    {
+      "name": "Gobo(n)PosShake",
+      "pretty": "Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "Gobo(n)Pos",
+      "label": "Gobo Pos Shake",
+      "definition": "Controls frequency of the shake of gobos in gobo wheel (n)."
+    },
+    {
+      "name": "AnimationWheel(n)",
+      "pretty": "Anim(n)",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel",
+      "definition": "This is the main attribute of the animation wheel's (n) wheel control. Selects slots in the animation wheel. A different channel function sets the angle of the indexed position in the selected slot or the angular speed of its continuous rotation. Is used for animation effects with multiple slots. If there is more than one animation wheel the wild-card (n) will be incremented and the number then indicates which wheel will be controlled."
+    },
+    {
+      "name": "AnimationWheel(n)Audio",
+      "pretty": "Anim Audio",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel Audio",
+      "definition": "Controls audio-controlled functionality of animation wheel (n)."
+    },
+    {
+      "name": "AnimationWheel(n)Macro",
+      "pretty": "Anim FX",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel Macro",
+      "definition": "Selects predefined effects in animation wheel (n)."
+    },
+    {
+      "name": "AnimationWheel(n)Random",
+      "pretty": "Anim Random",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel Random",
+      "definition": "Controls frequency of animation wheel (n) random slot selection."
+    },
+    {
+      "name": "AnimationWheel(n)SelectEffects",
+      "pretty": "Anim Select FX",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel Select Effects",
+      "definition": "Selects slots which run effects in animation wheel (n)."
+    },
+    {
+      "name": "AnimationWheel(n)SelectShake",
+      "pretty": "Anim Select Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel Select Shake",
+      "definition": "Selects slots which shake in animation wheel and controls the frequency of the slots shake within the same channel function."
+    },
+    {
+      "name": "AnimationWheel(n)SelectSpin",
+      "pretty": "Anim Select Spin",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "AnimationWheel(n)",
+      "label": "Animation Wheel Select Spin",
+      "definition": "Selects slots whose rotation is continuous in animation wheel and controls the angular speed of the slot spin within the same channel function"
+    },
+    {
+      "name": "AnimationWheel(n)Pos",
+      "pretty": "Anim Pos",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Angle",
+      "activationGroup": "AnimationWheel(n)Pos",
+      "label": "Animation Wheel Pos",
+      "definition": "Controls angle of indexed rotation of slots in animation wheel. This is the main attribute of animation wheel (n) wheel slot control."
+    },
+    {
+      "name": "AnimationWheel(n)PosRotate",
+      "pretty": "Anim Rotate",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "AnimationWheel(n)Pos",
+      "label": "Animation Wheel Pos Rotate",
+      "definition": "Controls the speed and direction of continuous rotation of slots in animation wheel (n)."
+    },
+    {
+      "name": "AnimationWheel(n)PosShake",
+      "pretty": "Anim Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "AnimationWheel(n)Pos",
+      "label": "Animation Wheel Pos Shake",
+      "definition": "Controls frequency of the shake of slots in animation wheel (n)."
+    },
+    {
+      "name": "AnimationSystem(n)",
+      "pretty": "Anim System",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Percent",
+      "activationGroup": "AnimationSystem(n)",
+      "label": "Animation System",
+      "definition": "This is the main attribute of the animation system insertion control. Controls the insertion of the fixture's animation system in the light output. Is used for animation effects where a disk is inserted into the light output."
+    },
+    {
+      "name": "AnimationSystem(n)Ramp",
+      "pretty": "Anim System Ramp",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "AnimationSystem(n)",
+      "label": "Animation System Ramp",
+      "definition": "Sets frequency of animation system (n) insertion ramp."
+    },
+    {
+      "name": "AnimationSystem(n)Shake",
+      "pretty": "Anim System Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "AnimationSystem(n)",
+      "label": "Animation System Shake",
+      "definition": "Sets frequency of animation system (n) insertion shake."
+    },
+    {
+      "name": "AnimationSystem(n)Audio",
+      "pretty": "Anim System Audio",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationSystem(n)",
+      "label": "Animation System Audio",
+      "definition": "Controls audio-controlled functionality of animation system (n) insertion."
+    },
+    {
+      "name": "AnimationSystem(n)Random",
+      "pretty": "Anim System Random",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationSystem(n)",
+      "label": "Animation System Random",
+      "definition": "Controls frequency of animation system (n) random insertion."
+    },
+    {
+      "name": "AnimationSystem(n)Pos",
+      "pretty": "Anim System Pos",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Angle",
+      "activationGroup": "AnimationSystem(n)Pos",
+      "label": "Animation System Pos",
+      "definition": "This is the main attribute of the animation system spinning control. Controls angle of indexed rotation of animation system (n) disk."
+    },
+    {
+      "name": "AnimationSystem(n)PosRotate",
+      "pretty": "Anim System Rotate",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "AnimationSystem(n)Pos",
+      "label": "Animation System Pos Rotate",
+      "definition": "Controls the speed and direction of continuous rotation of animation system (n) disk."
+    },
+    {
+      "name": "AnimationSystem(n)PosShake",
+      "pretty": "Anim System Shake",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "Frequency",
+      "activationGroup": "AnimationSystem(n)Pos",
+      "label": "Animation System Pos Shake",
+      "definition": "Controls frequency of the shake of animation system (n) disk."
+    },
+    {
+      "name": "AnimationSystem(n)PosRandom",
+      "pretty": "Anim System Rot Random",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationSystem(n)Pos",
+      "label": "Animation System Pos Random",
+      "definition": "Controls random speed of animation system (n) disk."
+    },
+    {
+      "name": "AnimationSystem(n)PosAudio",
+      "pretty": "Anim System Rot Audio",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "AnimationSystem(n)Pos",
+      "label": "Animation System Pos Audio",
+      "definition": "Controls audio-controlled functionality of animation system (n) disk."
+    },
+    {
+      "name": "AnimationSystem(n)Macro",
+      "pretty": "Anim System Macro",
+      "feature": "Gobo.Gobo",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Animation System Macro",
+      "definition": "Selects predefined effects in animation system (n)."
+    },
+    {
+      "name": "MediaFolder(n)",
+      "pretty": "Media Folder(n)",
+      "feature": "Gobo.Media",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Media Folder",
+      "definition": "Selects folder that contains media content."
+    },
+    {
+      "name": "MediaContent(n)",
+      "pretty": "Media Content(n)",
+      "feature": "Gobo.Media",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Media Content",
+      "definition": "Selects file with media content."
+    },
+    {
+      "name": "ModelFolder(n)",
+      "pretty": "Model Folder(n)",
+      "feature": "Gobo.Media",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Model Folder",
+      "definition": "Selects folder that contains 3D model content. For example 3D meshes for mapping."
+    },
+    {
+      "name": "ModelContent(n)",
+      "pretty": "Model Content(n)",
+      "feature": "Gobo.Media",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Model Content",
+      "definition": "Selects file with 3D model content."
+    },
+    {
+      "name": "Playmode",
+      "pretty": "Playmode",
+      "feature": "Gobo.Media",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Media Playmode",
+      "definition": ""
+    },
+    {
+      "name": "PlayBegin",
+      "pretty": "Play Begin",
+      "feature": "Gobo.Media",
+      "physicalUnit": "Time",
+      "activationGroup": "",
+      "label": "Media Play Begin",
+      "definition": "Defines starting point of media content playback."
+    },
+    {
+      "name": "PlayEnd",
+      "pretty": "Play End",
+      "feature": "Gobo.Media",
+      "physicalUnit": "Time",
+      "activationGroup": "",
+      "label": "Media Play End",
+      "definition": "Defines end point of media content playback."
+    },
+    {
+      "name": "PlaySpeed",
+      "pretty": "Play Speed",
+      "feature": "Gobo.Media",
+      "physicalUnit": "Percent",
+      "activationGroup": "",
+      "label": "Media Play Speed",
+      "definition": "Adjusts playback speed of media content."
+    },
+    {
+      "name": "ColorEffects(n)",
+      "pretty": "Color FX(n)",
+      "feature": "Color.Color",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Effects",
+      "definition": "Selects predefined color effects built into the fixture."
+    },
+    {
+      "name": "Color(n)",
+      "pretty": "C(n)",
+      "feature": "Color.Color",
+      "physicalUnit": "None",
+      "activationGroup": "ColorRGB",
+      "label": "Color",
+      "definition": "The fixture’s color wheel (n). Selects colors in color wheel (n). This is the main attribute of color wheel’s (n) wheel control."
+    },
+    {
+      "name": "Color(n)WheelIndex",
+      "pretty": "Wheel Index",
+      "feature": "Color.Color",
+      "physicalUnit": "Angle",
+      "activationGroup": "ColorRGB",
+      "label": "Color Wheel Index",
+      "definition": "Controls angle of indexed rotation of color wheel (n)"
+    },
+    {
+      "name": "Color(n)WheelSpin",
+      "pretty": "Wheel Spin",
+      "feature": "Color.Color",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "ColorRGB",
+      "label": "Color Wheel Spin",
+      "definition": "Controls the speed and direction of continuous rotation of color wheel (n)."
+    },
+    {
+      "name": "Color(n)WheelRandom",
+      "pretty": "Wheel Random",
+      "feature": "Color.Color",
+      "physicalUnit": "Frequency",
+      "activationGroup": "ColorRGB",
+      "label": "Color Wheel Random",
+      "definition": "Controls frequency of color wheel´s (n) random color slot selection."
+    },
+    {
+      "name": "Color(n)WheelAudio",
+      "pretty": "Wheel Audio",
+      "feature": "Color.Color",
+      "physicalUnit": "None",
+      "activationGroup": "ColorRGB",
+      "label": "Color Wheel Audio",
+      "definition": "Controls audio-controlled functionality of color wheel (n)."
+    },
+    {
+      "name": "ColorAdd_R",
+      "pretty": "R",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Red Additive Direct",
+      "definition": "Controls the intensity of the fixture's red emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_G",
+      "pretty": "G",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Green Additive Direct",
+      "definition": "Controls the intensity of the fixture's green emitters for direct additive color mixing"
+    },
+    {
+      "name": "ColorAdd_B",
+      "pretty": "B",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Blue Additive Direct",
+      "definition": "Controls the intensity of the fixture's blue emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_C",
+      "pretty": "C",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Cyan Additive Direct",
+      "definition": "Controls the intensity of the fixture's cyan emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_M",
+      "pretty": "M",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Magenta Additive Direct",
+      "definition": "Controls the intensity of the fixture's magenta emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_Y",
+      "pretty": "Y",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Yellow Additive Direct",
+      "definition": "Controls the intensity of the fixture's yellow emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_RY",
+      "pretty": "Amber",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Amber Additive Direct",
+      "definition": "Controls the intensity of the fixture's amber emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_GY",
+      "pretty": "Lime",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Lime Additive Direct",
+      "definition": "Controls the intensity of the fixture's lime emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_GC",
+      "pretty": "Blue-Green",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Blue-Green Additive Direct",
+      "definition": "Controls the intensity of the fixture's blue-green emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_BC",
+      "pretty": "Light-Blue ",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Light-Blue Additive Direct",
+      "definition": "Controls the intensity of the fixture's light-blue emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_BM",
+      "pretty": "Purple",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Purple Additive Direct",
+      "definition": "Controls the intensity of the fixture's purple emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_RM",
+      "pretty": "Pink",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Pink Additive Direct",
+      "definition": "Controls the intensity of the fixture's pink emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_W",
+      "pretty": "White",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "White Additive Direct",
+      "definition": "Controls the intensity of the fixture's white emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_WW",
+      "pretty": "WW",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Warm-White Additive Direct",
+      "definition": "Controls the intensity of the fixture's warm white emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_CW",
+      "pretty": "CW",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Cool-White Additive Direct",
+      "definition": "Controls the intensity of the fixture's cool white emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorAdd_UV",
+      "pretty": "UV",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "UV Additive Direct",
+      "definition": "Controls the intensity of the fixture's UV emitters for direct additive color mixing."
+    },
+    {
+      "name": "ColorSub_R",
+      "pretty": "R",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Red Subtractive",
+      "definition": "Controls the insertion of the fixture's red filter flag for direct subtractive color mixing."
+    },
+    {
+      "name": "ColorSub_G",
+      "pretty": "G",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Green Subtractive",
+      "definition": "Controls the insertion of the fixture's green filter flag for direct subtractive color mixing."
+    },
+    {
+      "name": "ColorSub_B",
+      "pretty": "B",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Blue Subtractive",
+      "definition": "Controls the insertion of the fixture's blue filter flag for direct subtractive color mixing."
+    },
+    {
+      "name": "ColorSub_C",
+      "pretty": "C",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Cyan Subtractive",
+      "definition": "Controls the insertion of the fixture's cyan filter flag for direct subtractive color mixing."
+    },
+    {
+      "name": "ColorSub_M",
+      "pretty": "M",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Magenta Subtractive",
+      "definition": "Controls the insertion of the fixture's magenta filter flag for direct subtractive color mixing."
+    },
+    {
+      "name": "ColorSub_Y",
+      "pretty": "Y",
+      "feature": "Color.RGB",
+      "physicalUnit": "ColorComponent",
+      "activationGroup": "ColorRGB",
+      "label": "Yellow Subtractive",
+      "definition": "Controls the insertion of the fixture's yellow filter flag for direct subtractive color mixing."
+    },
+    {
+      "name": "ColorMacro(n)",
+      "pretty": "Color Macro(n)",
+      "feature": "Color.RGB",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Macro",
+      "definition": "Selects predefined colors that are programmed in the fixture's firmware."
+    },
+    {
+      "name": "ColorMacro(n)Rate",
+      "pretty": "Color Macro(n) Rate",
+      "feature": "Color.RGB",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Macro Rate",
+      "definition": "Controls the time between Color Macro steps."
+    },
+    {
+      "name": "CTO",
+      "pretty": "CTO",
+      "feature": "Color.Color",
+      "physicalUnit": "Temperature",
+      "activationGroup": "",
+      "label": "CTO",
+      "definition": "Controls the fixture's \"Correct to orange\" wheel or mixing system."
+    },
+    {
+      "name": "CTC",
+      "pretty": "CTC",
+      "feature": "Color.Color",
+      "physicalUnit": "Temperature",
+      "activationGroup": "",
+      "label": "CTC",
+      "definition": "Controls the fixture's \"Correct to color\" wheel or mixing system."
+    },
+    {
+      "name": "CTB",
+      "pretty": "CTB",
+      "feature": "Color.Color",
+      "physicalUnit": "Temperature",
+      "activationGroup": "",
+      "label": "CTB",
+      "definition": "Controls the fixture's \"Correct to blue\" wheel or mixing system."
+    },
+    {
+      "name": "Tint",
+      "pretty": "Tint",
+      "feature": "Color.Color",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Tint",
+      "definition": "Controls the fixture's \"Correct green to magenta\" wheel or mixing system."
+    },
+    {
+      "name": "HSB_Hue",
+      "pretty": "H",
+      "feature": "Color.HSB",
+      "physicalUnit": "Angle",
+      "activationGroup": "ColorHSB",
+      "label": "HSB Hue",
+      "definition": "Controls the fixture's color attribute regarding the hue."
+    },
+    {
+      "name": "HSB_Saturation",
+      "pretty": "S",
+      "feature": "Color.HSB",
+      "physicalUnit": "Percent",
+      "activationGroup": "ColorHSB",
+      "label": "HSB Saturation",
+      "definition": "Controls the fixture's color attribute regarding the saturation."
+    },
+    {
+      "name": "HSB_Brightness",
+      "pretty": "B",
+      "feature": "Color.HSB",
+      "physicalUnit": "Percent",
+      "activationGroup": "ColorHSB",
+      "label": "HSB Brightness",
+      "definition": "Controls the fixture's color attribute regarding the brightness."
+    },
+    {
+      "name": "HSB_Quality",
+      "pretty": "Q",
+      "feature": "Color.HSB",
+      "physicalUnit": "Percent",
+      "activationGroup": "ColorHSB",
+      "label": "HSB Quality",
+      "definition": "Controls the fixture's color attribute regarding the quality."
+    },
+    {
+      "name": "CIE_X",
+      "pretty": "X",
+      "feature": "Color.CIE",
+      "physicalUnit": "None",
+      "activationGroup": "ColorCIE",
+      "label": "CIE X",
+      "definition": "Controls the fixture's CIE 1931 color attribute regarding the chromaticity x."
+    },
+    {
+      "name": "CIE_Y",
+      "pretty": "Y",
+      "feature": "Color.CIE",
+      "physicalUnit": "None",
+      "activationGroup": "ColorCIE",
+      "label": "CIE Y",
+      "definition": "Controls the fixture's CIE 1931 color attribute regarding the chromaticity y."
+    },
+    {
+      "name": "CIE_Brightness",
+      "pretty": "B",
+      "feature": "Color.CIE",
+      "physicalUnit": "Percent",
+      "activationGroup": "ColorCIE",
+      "label": "CIE Brightness",
+      "definition": "Controls the fixture's CIE 1931 color attribute regarding the brightness (Y)."
+    },
+    {
+      "name": "ColorRGB_Red",
+      "pretty": "R",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Red Additive Indirect",
+      "definition": "Controls the fixture's red attribute for indirect RGB color mixing."
+    },
+    {
+      "name": "ColorRGB_Green",
+      "pretty": "G",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Green Additive Indirect",
+      "definition": "Controls the fixture's green attribute for indirect RGB color mixing."
+    },
+    {
+      "name": "ColorRGB_Blue",
+      "pretty": "B",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Blue Additive Indirect",
+      "definition": "Controls the fixture's blue attribute for indirect RGB color mixing."
+    },
+    {
+      "name": "ColorRGB_Cyan",
+      "pretty": "C",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Cyan Additive Indirect",
+      "definition": "Controls the fixture's cyan attribute for indirect CMY color mixing."
+    },
+    {
+      "name": "ColorRGB_Magenta",
+      "pretty": "M",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Magenta Additive Indirect",
+      "definition": "Controls the fixture's magenta attribute for indirect CMY color mixing."
+    },
+    {
+      "name": "ColorRGB_Yellow",
+      "pretty": "Y",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Yellow Additive Indirect",
+      "definition": "Controls the fixture's yellow attribute for indirect CMY color mixing."
+    },
+    {
+      "name": "ColorRGB_Quality",
+      "pretty": "Q",
+      "feature": "Color.Indirect",
+      "physicalUnit": "None",
+      "activationGroup": "ColorIndirect",
+      "label": "Additive Indirect Quality",
+      "definition": "Controls the fixture's quality attribute for indirect color mixing."
+    },
+    {
+      "name": "VideoBoost_R",
+      "pretty": "Boost R",
+      "feature": "Color.ColorCorrection",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Boost Red",
+      "definition": "Adjusts color boost red of content."
+    },
+    {
+      "name": "VideoBoost_G",
+      "pretty": "Boost G",
+      "feature": "Color.ColorCorrection",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Boost Green",
+      "definition": "Adjusts color boost green of content."
+    },
+    {
+      "name": "VideoBoost_B",
+      "pretty": "Boost B",
+      "feature": "Color.ColorCorrection",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Boost Blue",
+      "definition": "Adjusts color boost blue of content."
+    },
+    {
+      "name": "VideoHueShift",
+      "pretty": "Hue Shift",
+      "feature": "Color.HSBC_Shift",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Video Hue Shift",
+      "definition": "Adjusts color hue shift of content."
+    },
+    {
+      "name": "VideoSaturation",
+      "pretty": "S",
+      "feature": "Color.HSBC_Shift",
+      "physicalUnit": "Percent",
+      "activationGroup": "",
+      "label": "Video Saturation",
+      "definition": "Adjusts saturation of content."
+    },
+    {
+      "name": "VideoBrightness",
+      "pretty": "B",
+      "feature": "Color.HSBC_Shift",
+      "physicalUnit": "Percent",
+      "activationGroup": "",
+      "label": "Video Brightness",
+      "definition": "Adjusts brightness of content."
+    },
+    {
+      "name": "VideoContrast",
+      "pretty": "C",
+      "feature": "Color.HSBC_Shift",
+      "physicalUnit": "Percent",
+      "activationGroup": "",
+      "label": "Video Contrast",
+      "definition": "Adjusts contrast of content."
+    },
+    {
+      "name": "VideoKeyColor_R",
+      "pretty": "R",
+      "feature": "Color.ColorKey",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Key Color Red",
+      "definition": "Adjusts red color for color keying."
+    },
+    {
+      "name": "VideoKeyColor_G",
+      "pretty": "G",
+      "feature": "Color.ColorKey",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Key Color Green",
+      "definition": "Adjusts green color for color keying."
+    },
+    {
+      "name": "VideoColorKey_B",
+      "pretty": "B",
+      "feature": "Color.ColorKey",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Color Key Blue",
+      "definition": ""
+    },
+    {
+      "name": "VideoKeyIntensity",
+      "pretty": "Intensity",
+      "feature": "Color.ColorKey",
+      "physicalUnit": "Percent",
+      "activationGroup": "",
+      "label": "Video Key Intensity",
+      "definition": "Adjusts intensity of color keying."
+    },
+    {
+      "name": "VideoKeyTolerance",
+      "pretty": "Tolerance",
+      "feature": "Color.ColorKey",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Key Tolerance",
+      "definition": "Adjusts tolerance of color keying."
+    },
+    {
+      "name": "StrobeDuration",
+      "pretty": "Strobe Duration",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Time",
+      "activationGroup": "",
+      "label": "Strobe Duration",
+      "definition": "Controls the length of a strobe flash."
+    },
+    {
+      "name": "StrobeRate",
+      "pretty": "Strobe Rate",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Rate",
+      "definition": "Controls the time between strobe flashes."
+    },
+    {
+      "name": "StrobeFrequency",
+      "pretty": "Strobe Frequency",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Strobe Frequency",
+      "definition": "Controls the frequency of strobe flashes."
+    },
+    {
+      "name": "StrobeModeShutter",
+      "pretty": "StrobeM Shutter",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Shutter",
+      "definition": "Strobe mode shutter. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModeStrobe",
+      "pretty": "StrobeM Strobe",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Strobe",
+      "definition": "Strobe mode strobe. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModePulse",
+      "pretty": "StrobeM Pulse",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Pulse",
+      "definition": "Strobe mode pulse. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModePulseOpen",
+      "pretty": "StrobeM PulseOpen",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Pulse Open",
+      "definition": "Strobe mode opening pulse. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModePulseClose",
+      "pretty": "StrobeM Pulse Close",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Pulse Close",
+      "definition": "Strobe mode closing pulse. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModeRandom",
+      "pretty": "StrobeM Random",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Random",
+      "definition": "Strobe mode random strobe. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModeRandomPulse",
+      "pretty": "StrobeM Random Pulse",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Random Pulse",
+      "definition": "Strobe mode random pulse. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModeRandomPulseOpen",
+      "pretty": "StrobeM Random Pulse Open",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Random Pulse Open",
+      "definition": "Strobe mode random opening pulse. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModeRandomPulseClose",
+      "pretty": "StrobeM Random Pulse Close",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Random Pulse Close",
+      "definition": "Strobe mode random closing pulse. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "StrobeModeEffect",
+      "pretty": "StrobeM Effect",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode Effect",
+      "definition": "Strobe mode random shutter effect feature. Use this attribute together with StrobeFrequency to define the type of the shutter / strobe."
+    },
+    {
+      "name": "Shutter(n)",
+      "pretty": "Sh(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Shutter",
+      "definition": "Controls the fixture´s mechanical or electronical shutter feature."
+    },
+    {
+      "name": "Shutter(n)Strobe",
+      "pretty": "Strobe(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical strobe shutter feature."
+    },
+    {
+      "name": "Shutter(n)StrobePulse",
+      "pretty": "Pulse(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Pulse",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical pulse shutter feature."
+    },
+    {
+      "name": "Shutter(n)StrobePulseClose",
+      "pretty": "Pulse Close(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Pulse Close",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical closing pulse shutter feature. The pulse is described by a ramp function."
+    },
+    {
+      "name": "Shutter(n)StrobePulseOpen",
+      "pretty": "Pulse Open(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Pulse Open",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical opening pulse shutter feature. The pulse is described by a ramp function."
+    },
+    {
+      "name": "Shutter(n)StrobeRandom",
+      "pretty": "Random(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Random",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical random strobe shutter feature."
+    },
+    {
+      "name": "Shutter(n)StrobeRandomPulse",
+      "pretty": "Random Pulse(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Random Pulse",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical random pulse shutter feature."
+    },
+    {
+      "name": "Shutter(n)StrobeRandomPulseClose",
+      "pretty": "Random Pulse Close(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Random Pulse Close",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical random closing pulse shutter feature. The pulse is described by a ramp function."
+    },
+    {
+      "name": "Shutter(n)StrobeRandomPulseOpen",
+      "pretty": "Random Pulse Open(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Random Pulse Open",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical random opening pulse shutter feature. The pulse is described by a ramp function."
+    },
+    {
+      "name": "Shutter(n)StrobeEffect",
+      "pretty": "Effect(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Shutter Strobe Effect",
+      "definition": "Controls the frequency of the fixture´s mechanical or electronical shutter effect feature."
+    },
+    {
+      "name": "Iris",
+      "pretty": "Iris",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Iris",
+      "definition": "Controls the diameter of the fixture's beam."
+    },
+    {
+      "name": "IrisStrobe",
+      "pretty": "Strobe",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Iris Strobe",
+      "definition": "Sets frequency of the iris's strobe feature."
+    },
+    {
+      "name": "IrisStrobeRandom",
+      "pretty": "Random Strobe",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Iris Strobe Random",
+      "definition": "Sets frequency of the iris's random movement."
+    },
+    {
+      "name": "IrisPulseClose",
+      "pretty": "Pulse Close",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Iris Pulse Close",
+      "definition": "Sets frequency of iris's closing pulse."
+    },
+    {
+      "name": "IrisPulseOpen",
+      "pretty": "Pulse Open",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Iris Pulse Open",
+      "definition": "Sets frequency of iris's opening pulse."
+    },
+    {
+      "name": "IrisRandomPulseClose",
+      "pretty": "Random Pulse Close",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Iris Random Pulse Close",
+      "definition": "Sets frequency of iris's random closing pulse."
+    },
+    {
+      "name": "IrisRandomPulseOpen",
+      "pretty": "Random Pulse Open",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Iris Random Pulse Open",
+      "definition": "Sets frequency of iris's random opening pulse."
+    },
+    {
+      "name": "Frost(n)",
+      "pretty": "Frost(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Frost",
+      "definition": "The ability to soften the fixture's spot light with a frosted lens."
+    },
+    {
+      "name": "Frost(n)PulseOpen",
+      "pretty": "Pulse Open (n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Frost Pulse Open",
+      "definition": "Sets frequency of frost's opening pulse"
+    },
+    {
+      "name": "Frost(n)PulseClose",
+      "pretty": "Pulse Close (n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Frost Pulse Close",
+      "definition": "Sets frequency of frost's closing pulse."
+    },
+    {
+      "name": "Frost(n)Ramp",
+      "pretty": "Ramp (n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Frost Ramp",
+      "definition": "Sets frequency of frost's ramp."
+    },
+    {
+      "name": "Prism(n)",
+      "pretty": "Prism(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "Prism",
+      "label": "Prism",
+      "definition": "The fixture’s prism wheel (n). Selects prisms in prism wheel (n). A different channel function sets the angle of the indexed position in the selected prism or the angular speed of its continuous rotation. This is the main attribute of prism wheel’s (n) wheel control."
+    },
+    {
+      "name": "Prism(n)SelectSpin",
+      "pretty": "Select Spin(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "Prism",
+      "label": "Prism Select Spin",
+      "definition": "Selects prisms whose rotation is continuous in prism wheel (n) and controls the angular speed of the prism’s spin within the same channel function."
+    },
+    {
+      "name": "Prism(n)Macro",
+      "pretty": "Prism(n) Macro",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "Prism",
+      "label": "Prism Macro",
+      "definition": "Macro functions of prism wheel (n)."
+    },
+    {
+      "name": "Prism(n)Pos",
+      "pretty": "Prism(n) Pos",
+      "feature": "Beam.Beam",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "",
+      "label": "Prism Pos",
+      "definition": "Controls angle of indexed rotation of prisms in prism wheel (n). This is the main attribute of prism wheel’s 1 wheel slot control."
+    },
+    {
+      "name": "Prism(n)PosRotate",
+      "pretty": "Rotate(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "Prism",
+      "label": "Prism Pos Rotate",
+      "definition": "Controls the speed and direction of continuous rotation of prisms in prism wheel (n)."
+    },
+    {
+      "name": "Effects(n)",
+      "pretty": "FX(n)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Effects",
+      "definition": "Generically predefined macros and effects of a fixture."
+    },
+    {
+      "name": "Effects(n)Rate",
+      "pretty": "FX(n) Rate",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "Effects Rate",
+      "definition": "Frequency of running effects."
+    },
+    {
+      "name": "Effects(n)Fade",
+      "pretty": "FX(n) Fade",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Effects Fade",
+      "definition": "Snapping or smooth look of running effects."
+    },
+    {
+      "name": "Effects(n)Adjust(m)",
+      "pretty": "FX(n) Adjust(m)",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Effects Adjust",
+      "definition": "Controls parameter (m) of effect (n)"
+    },
+    {
+      "name": "Effects(n)Pos",
+      "pretty": "FX(n) Pos",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Effects Pos",
+      "definition": "Controls angle of indexed rotation of slot/effect in effect wheel/macro (n). This is the main attribute of effect wheel/macro (n) slot/effect control."
+    },
+    {
+      "name": "Effects(n)PosRotate",
+      "pretty": "FX(n) Rotate",
+      "feature": "Beam.Beam",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "",
+      "label": "Effects Pos Rotate",
+      "definition": "Controls speed and direction of slot/effect in effect wheel (n)."
+    },
+    {
+      "name": "EffectsSync",
+      "pretty": "FX Sync",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Effects Sync",
+      "definition": "Sets offset between running effects and effects 2."
+    },
+    {
+      "name": "BeamShaper",
+      "pretty": "Beam Shaper",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "BeamShaper",
+      "label": "Beam Shaper",
+      "definition": "Activates fixture's beam shaper."
+    },
+    {
+      "name": "BeamShaperMacro",
+      "pretty": "Beam Shaper Macro",
+      "feature": "Beam.Beam",
+      "physicalUnit": "None",
+      "activationGroup": "BeamShaper",
+      "label": "Beam Shaper Macro",
+      "definition": "Predefined presets for fixture's beam shaper positions."
+    },
+    {
+      "name": "BeamShaperPos",
+      "pretty": "Beam Shaper <>",
+      "feature": "Beam.Beam",
+      "physicalUnit": "Angle",
+      "activationGroup": "BeamShaper",
+      "label": "Beam Shaper Pos",
+      "definition": "Indexing of fixture's beam shaper."
+    },
+    {
+      "name": "BeamShaperPosRotate",
+      "pretty": "Beam Shaper Rotate",
+      "feature": "Beam.Beam",
+      "physicalUnit": "AngularSpeed",
+      "activationGroup": "BeamShaper",
+      "label": "Beam Shaper Pos Rotate",
+      "definition": "Continuous rotation of fixture's beam shaper."
+    },
+    {
+      "name": "Zoom",
+      "pretty": "Zoom",
+      "feature": "Focus.Focus",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Zoom",
+      "definition": "Controls the spread of the fixture's beam/spot."
+    },
+    {
+      "name": "ZoomModeSpot",
+      "pretty": "Zoom Spot",
+      "feature": "Focus.Focus",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Zoom Mode Spot",
+      "definition": "Selects spot mode of zoom."
+    },
+    {
+      "name": "ZoomModeBeam",
+      "pretty": "Zoom Beam",
+      "feature": "Focus.Focus",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Zoom Mode Beam",
+      "definition": "Selects beam mode of zoom."
+    },
+    {
+      "name": "DigitalZoom",
+      "pretty": "DZoom",
+      "feature": "Focus.Focus",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Digital Zoom",
+      "definition": "Controls the image size within the defined projection. Used on digital projection based devices"
+    },
+    {
+      "name": "Focus(n)",
+      "pretty": "Focus(n)",
+      "feature": "Focus.Focus",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Focus",
+      "definition": "Controls the sharpness of the fixture's spot light. Can blur or sharpen the edge of the spot."
+    },
+    {
+      "name": "Focus(n)Adjust",
+      "pretty": "Focus(n) Adjust",
+      "feature": "Focus.Focus",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Focus Adjust",
+      "definition": "Autofocuses functionality using presets."
+    },
+    {
+      "name": "Focus(n)Distance",
+      "pretty": "Focus(n) Distance",
+      "feature": "Focus.Focus",
+      "physicalUnit": "Length",
+      "activationGroup": "",
+      "label": "Focus Distance",
+      "definition": "Autofocuses functionality using distance."
+    },
+    {
+      "name": "Control(n)",
+      "pretty": "Ctrl(n)",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Control",
+      "definition": "Controls the channel of a fixture."
+    },
+    {
+      "name": "DimmerMode",
+      "pretty": "Dim Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Dimmer Mode",
+      "definition": "Selects different modes of intensity."
+    },
+    {
+      "name": "DimmerCurve",
+      "pretty": "Dim Curve",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Dimmer Curve",
+      "definition": "Selects different dimmer curves of the fixture."
+    },
+    {
+      "name": "BlackoutMode",
+      "pretty": "Blackout Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Blackout Mode",
+      "definition": "Close the light output under certain conditions (movement correction, gobo movement, etc.)."
+    },
+    {
+      "name": "LEDFrequency",
+      "pretty": "LED Frequency",
+      "feature": "Control.Control",
+      "physicalUnit": "Frequency",
+      "activationGroup": "",
+      "label": "LED Frequency",
+      "definition": "Controls LED frequency."
+    },
+    {
+      "name": "LEDZoneMode",
+      "pretty": "LED Zone Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "LED Zone Mode",
+      "definition": "Changes zones of LEDs."
+    },
+    {
+      "name": "PixelMode",
+      "pretty": "Pixel Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Pixel Mode",
+      "definition": "Controls behavior of LED pixels."
+    },
+    {
+      "name": "PanMode",
+      "pretty": "Pan Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Pan Mode",
+      "definition": "Selects fixture's pan mode. Selects between a limited pan range (e.g. -270 to 270) or a continuous pan range."
+    },
+    {
+      "name": "TiltMode",
+      "pretty": "Tilt Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Tilt Mode",
+      "definition": "Selects fixture's pan mode. Selects between a limited tilt range (e.g. -130 to 130) or a continuous tilt range."
+    },
+    {
+      "name": "PanTiltMode",
+      "pretty": "PanTilt Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Pan Tilt Mode",
+      "definition": "Selects fixture's pan/tilt mode. Selects between a limited pan/tilt range or a continuous pan/tilt range."
+    },
+    {
+      "name": "PositionModes",
+      "pretty": "Pos Modes",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Position Modes",
+      "definition": "Selects the fixture's position mode."
+    },
+    {
+      "name": "Gobo(n)WheelMode",
+      "pretty": "G(n) Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Gobo Wheel Mode",
+      "definition": "Changes control between selecting, indexing, and rotating the gobos of gobo wheel (n)."
+    },
+    {
+      "name": "GoboWheelShortcutMode",
+      "pretty": "Gobo Shortcut Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Gobo Wheel Shortcut Mode",
+      "definition": "Defines whether the gobo wheel takes the shortest distance between two positions."
+    },
+    {
+      "name": "AnimationWheel(n)Mode",
+      "pretty": "Anim Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Animation Wheel Mode",
+      "definition": "Changes control between selecting, indexing, and rotating the slots of animation wheel (n)."
+    },
+    {
+      "name": "AnimationWheelShortcutMode",
+      "pretty": "Anim Shortcut Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Animation Wheel Shortcut Mode",
+      "definition": "Defines whether the animation wheel takes the shortest distance between two positions."
+    },
+    {
+      "name": "Color(n)Mode",
+      "pretty": "C(n) Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Mode",
+      "definition": "Changes control between selecting, continuous selection, half selection, random selection, color spinning, etc. in colors of color wheel (n)."
+    },
+    {
+      "name": "ColorWheelShortcutMode",
+      "pretty": "Color Wheel Shortcut Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Wheel Shortcut Mode",
+      "definition": "Defines whether the color wheel takes the shortest distance between two colors."
+    },
+    {
+      "name": "CyanMode",
+      "pretty": "Cyan Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Cyan Mode",
+      "definition": "Controls how Cyan is used within the fixture's cyan CMY-mixing feature."
+    },
+    {
+      "name": "MagentaMode",
+      "pretty": "Magenta Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Magenta Mode",
+      "definition": "Controls how Magenta is used within the fixture's magenta CMY-mixing."
+    },
+    {
+      "name": "YellowMode",
+      "pretty": "Yellow Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Yellow Mode",
+      "definition": "Controls how Yellow is used within the fixture's yellow CMY-mixing feature."
+    },
+    {
+      "name": "ColorMixMode",
+      "pretty": "Color Mix Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Mix Mode",
+      "definition": "Changes control between selecting continuous selection, half selection, random selection, color spinning, etc. in color mixing."
+    },
+    {
+      "name": "ChromaticMode",
+      "pretty": "Chroma Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Chromatic Mode",
+      "definition": "Selects chromatic behavior of the device."
+    },
+    {
+      "name": "ColorCalibrationMode",
+      "pretty": "CCalib Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Calibration Mode",
+      "definition": "Sets calibration mode (for example on/off)."
+    },
+    {
+      "name": "ColorConsistency",
+      "pretty": "Color consistency",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Consistency",
+      "definition": "Controls consistent behavior of color."
+    },
+    {
+      "name": "ColorControl",
+      "pretty": "Color Ctrl",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Control",
+      "definition": "Controls special color related functions."
+    },
+    {
+      "name": "ColorModelMode",
+      "pretty": "ColorModel",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Model Mode",
+      "definition": "Controls color model (CMY/RGB/HSV...)."
+    },
+    {
+      "name": "ColorSettingsReset",
+      "pretty": "Color Ctrl Rst",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Settings Reset",
+      "definition": "Resets settings of color control channel."
+    },
+    {
+      "name": "ColorUniformity",
+      "pretty": "ColorUniform",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Uniformity",
+      "definition": "Controls behavior of color uniformity."
+    },
+    {
+      "name": "CRIMode",
+      "pretty": "CRI Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "CRI Mode",
+      "definition": "Controls CRI settings of output."
+    },
+    {
+      "name": "CustomColor",
+      "pretty": "Custom Color",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Custom Color",
+      "definition": "Custom color related functions (save, recall..)."
+    },
+    {
+      "name": "UVStability",
+      "pretty": "UV Stab",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "UV Stability",
+      "definition": "Settings for UV stability color behavior."
+    },
+    {
+      "name": "WaveLengthCorrection",
+      "pretty": "WaveLength",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Wave Length Correction",
+      "definition": ""
+    },
+    {
+      "name": "WhiteCount",
+      "pretty": "White Count",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "White Count",
+      "definition": "Controls if White LED is proportionally added to RGB."
+    },
+    {
+      "name": "StrobeMode",
+      "pretty": "Strobe Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Strobe Mode",
+      "definition": "Changes strobe style - strobe, pulse, random strobe, etc. - of the shutter attribute."
+    },
+    {
+      "name": "ZoomMode",
+      "pretty": "Zoom Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Zoom Mode",
+      "definition": "Changes modes of the fixture´s zoom."
+    },
+    {
+      "name": "FocusMode",
+      "pretty": "Focus Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Focus Mode",
+      "definition": "Changes modes of the fixture’s focus - manual or auto- focus."
+    },
+    {
+      "name": "IrisMode",
+      "pretty": "Iris Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Iris Mode",
+      "definition": "Changes modes of the fixture’s iris - linear, strobe, pulse."
+    },
+    {
+      "name": "FanMode",
+      "pretty": "Fan Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Fan Mode",
+      "definition": ""
+    },
+    {
+      "name": "FollowSpotMode",
+      "pretty": "FollowSpot Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Follow Spot Mode",
+      "definition": "Selects follow spot control mode."
+    },
+    {
+      "name": "BeamEffectIndexRotateMode",
+      "pretty": "Beam Effect Index Rotate Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Beam Effect Index Rotate Mode",
+      "definition": "Changes mode to control either index or rotation of the beam effects."
+    },
+    {
+      "name": "IntensityMSpeed",
+      "pretty": "Intensity MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Intensity Speed",
+      "definition": "Movement speed of the fixture's intensity."
+    },
+    {
+      "name": "PositionMSpeed",
+      "pretty": "Pos MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Position Speed",
+      "definition": "Movement speed of the fixture's pan/tilt."
+    },
+    {
+      "name": "ColorMixMSpeed",
+      "pretty": "Color Mix MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Mix Speed",
+      "definition": "Movement speed of the fixture's ColorMix presets."
+    },
+    {
+      "name": "ColorWheelSelectMSpeed",
+      "pretty": "Color Wheel Select MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Wheel Select Speed",
+      "definition": "Movement speed of the fixture's color wheel."
+    },
+    {
+      "name": "GoboWheel(n)MSpeed",
+      "pretty": "Gobo Wheel(n) MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Gobo Wheel Speed",
+      "definition": ""
+    },
+    {
+      "name": "IrisMSpeed",
+      "pretty": "Iris MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Iris Speed",
+      "definition": "Movement speed of the fixture's iris."
+    },
+    {
+      "name": "Prism(n)MSpeed",
+      "pretty": "Prism(n) MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Prism Speed",
+      "definition": "Movement speed of the fixture's prism wheel (n)."
+    },
+    {
+      "name": "FocusMSpeed",
+      "pretty": "Focus MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Focus Speed",
+      "definition": "Movement speed of the fixture's focus."
+    },
+    {
+      "name": "Frost(n)MSpeed",
+      "pretty": "Frost(n) MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Frost Speed",
+      "definition": "Movement speed of the fixture's frost (n)."
+    },
+    {
+      "name": "ZoomMSpeed",
+      "pretty": "Zoom MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Zoom Speed",
+      "definition": "Movement speed of the fixture's zoom."
+    },
+    {
+      "name": "FrameMSpeed",
+      "pretty": "Frame MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Frame Speed",
+      "definition": "Movement speed of the fixture's shapers."
+    },
+    {
+      "name": "GlobalMSpeed",
+      "pretty": "Global MSpeed",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Global M Speed",
+      "definition": "General speed of fixture's features."
+    },
+    {
+      "name": "ReflectorAdjust",
+      "pretty": "Reflector Adj",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Reflector Adjust",
+      "definition": "Movement speed of the fixture's frost."
+    },
+    {
+      "name": "FixtureGlobalReset",
+      "pretty": "Fixture Global Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Fixture Global Reset",
+      "definition": "Generally resets the entire fixture."
+    },
+    {
+      "name": "DimmerReset",
+      "pretty": "Dimmer Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Dimmer Reset",
+      "definition": "Resets the fixture's dimmer."
+    },
+    {
+      "name": "ShutterReset",
+      "pretty": "Shutter Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Shutter Reset",
+      "definition": "Resets the fixture's shutter."
+    },
+    {
+      "name": "BeamReset",
+      "pretty": "Beam Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Beam Reset",
+      "definition": "Resets the fixture's beam features."
+    },
+    {
+      "name": "ColorMixReset",
+      "pretty": "Color Mix Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Mix Reset",
+      "definition": "Resets the fixture's color mixing system."
+    },
+    {
+      "name": "ColorWheelReset",
+      "pretty": "Color Wheel Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Color Wheel Reset",
+      "definition": "Resets the fixture's color wheel."
+    },
+    {
+      "name": "FocusReset",
+      "pretty": "Focus Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Focus Reset",
+      "definition": "Resets the fixture's focus."
+    },
+    {
+      "name": "FrameReset",
+      "pretty": "Frame Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Frame Reset",
+      "definition": "Resets the fixture's shapers."
+    },
+    {
+      "name": "GoboWheelReset",
+      "pretty": "G Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Gobo Wheel Reset",
+      "definition": "Resets the fixture's gobo wheel."
+    },
+    {
+      "name": "IntensityReset",
+      "pretty": "Intensity Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Intensity Reset",
+      "definition": "Resets the fixture's intensity."
+    },
+    {
+      "name": "IrisReset",
+      "pretty": "Iris Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Iris Reset",
+      "definition": "Resets the fixture's iris."
+    },
+    {
+      "name": "PositionReset",
+      "pretty": "Pos Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Position Reset",
+      "definition": "Resets the fixture's pan/tilt."
+    },
+    {
+      "name": "PanReset",
+      "pretty": "Pan Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Pan Reset",
+      "definition": "Resets the fixture's pan."
+    },
+    {
+      "name": "TiltReset",
+      "pretty": "Tilt Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Tilt Reset",
+      "definition": "Resets the fixture's tilt."
+    },
+    {
+      "name": "ZoomReset",
+      "pretty": "Zoom Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Zoom Reset",
+      "definition": "Resets the fixture's zoom."
+    },
+    {
+      "name": "CTBReset",
+      "pretty": "CTB Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "CTB Reset",
+      "definition": "Resets the fixture's CTB."
+    },
+    {
+      "name": "CTOReset",
+      "pretty": "CTO Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "CTO Reset",
+      "definition": "Resets the fixture's CTO."
+    },
+    {
+      "name": "CTCReset",
+      "pretty": "CTC Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "CTC Reset",
+      "definition": "Resets the fixture's CTC."
+    },
+    {
+      "name": "AnimationSystemReset",
+      "pretty": "Anim Sytem Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Animation System Reset",
+      "definition": "Resets the fixture's animation system features."
+    },
+    {
+      "name": "FixtureCalibrationReset",
+      "pretty": "Fixture Calibration Reset",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Fixture Calibration Reset",
+      "definition": "Resets the fixture's calibration."
+    },
+    {
+      "name": "Function",
+      "pretty": "Function",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Function",
+      "definition": "Generally controls features of the fixture."
+    },
+    {
+      "name": "LampControl",
+      "pretty": "Lamp Ctrl",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Lamp Control",
+      "definition": "Controls the fixture's lamp on/lamp off feature."
+    },
+    {
+      "name": "DisplayIntensity",
+      "pretty": "Display Int",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Display Intensity",
+      "definition": "Adjusts intensity of display"
+    },
+    {
+      "name": "DMXInput",
+      "pretty": "DMX Input",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "DMX Input",
+      "definition": "Selects DMX Input"
+    },
+    {
+      "name": "NoFeature",
+      "pretty": "NoFeature",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "No Feature",
+      "definition": "Ranges without a functionality."
+    },
+    {
+      "name": "Dummy",
+      "pretty": "Dummy",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Dummy",
+      "definition": ""
+    },
+    {
+      "name": "Blower(n)",
+      "pretty": "Blower(n)",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Blower",
+      "definition": "Fog or hazer‘s blower feature."
+    },
+    {
+      "name": "Fan(n)",
+      "pretty": "Fan(n)",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Fan",
+      "definition": "Fog or hazer's Fan feature."
+    },
+    {
+      "name": "Fog(n)",
+      "pretty": "Fog(n)",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Fog",
+      "definition": "Fog or hazer's Fog feature."
+    },
+    {
+      "name": "Haze(n)",
+      "pretty": "Haze(n)",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Haze",
+      "definition": "Fog or hazer's Haze feature."
+    },
+    {
+      "name": "LampPowerMode",
+      "pretty": "Lamp Power Mode",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Lamp Power Mode",
+      "definition": "Controls the energy consumption of the lamp."
+    },
+    {
+      "name": "Fans",
+      "pretty": "Fans",
+      "feature": "Control.Control",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Fans",
+      "definition": "Controls a fixture or device fan."
+    },
+    {
+      "name": "Blade(n)A",
+      "pretty": "Blade(n)A",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "Shaper",
+      "label": "Blade A",
+      "definition": "1 of 2 shutters that shape the top/right/bottom/left of the beam."
+    },
+    {
+      "name": "Blade(n)B",
+      "pretty": "Blade(n)B",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "Shaper",
+      "label": "Blade B",
+      "definition": "2 of 2 shutters that shape the top/right/bottom/left of the beam."
+    },
+    {
+      "name": "Blade(n)Rot",
+      "pretty": "Blade(n) Rot",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "Angle",
+      "activationGroup": "Shaper",
+      "label": "Blade Rot",
+      "definition": "Rotates position of blade(n)."
+    },
+    {
+      "name": "ShaperRot",
+      "pretty": "Shaper Rot",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "Angle",
+      "activationGroup": "Shaper",
+      "label": "Shaper Rot",
+      "definition": "Rotates position of blade assembly."
+    },
+    {
+      "name": "ShaperMacros",
+      "pretty": "Shaper Macros",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Shaper Macros",
+      "definition": "Predefined presets for shaper positions."
+    },
+    {
+      "name": "ShaperMacrosSpeed",
+      "pretty": "Shaper Macros Speed",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Shaper Macros Speed",
+      "definition": "Speed of predefined effects on shapers."
+    },
+    {
+      "name": "BladeSoft(n)A",
+      "pretty": "BladeS(n)A",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Blade Soft A",
+      "definition": "1 of 2 soft edge blades that shape the top/right/bottom/left of the beam."
+    },
+    {
+      "name": "BladeSoft(n)B",
+      "pretty": "BladeS(n)B",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Blade Soft B",
+      "definition": "2 of 2 soft edge blades that shape the top/right/bottom/left of the beam."
+    },
+    {
+      "name": "KeyStone(n)A",
+      "pretty": "KS(n)A",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Key Stone A",
+      "definition": "1 of 2 corners that shape the top/right/bottom/left of the beam."
+    },
+    {
+      "name": "KeyStone(n)B",
+      "pretty": "KS(n)B",
+      "feature": "Shapers.Shapers",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Key Stone B",
+      "definition": "2 of 2 corners that shape the top/right/bottom/left of the beam."
+    },
+    {
+      "name": "Video",
+      "pretty": "Video",
+      "feature": "Video.Video",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video",
+      "definition": "Controls video features."
+    },
+    {
+      "name": "VideoEffect(n)Type",
+      "pretty": "Video Effect(n) Type",
+      "feature": "Video.Video",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Effect Type",
+      "definition": "Selects dedicated effects which are used for media."
+    },
+    {
+      "name": "VideoEffect(n)Parameter(m)",
+      "pretty": "Video Effect(n) Parameter(m)",
+      "feature": "Video.Video",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Effect Parameter",
+      "definition": "Controls parameter (m) of VideoEffect(n)Type."
+    },
+    {
+      "name": "VideoCamera(n)",
+      "pretty": "Video Camera(n)",
+      "feature": "Video.Video",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Camera",
+      "definition": "Selects the video camera(n)."
+    },
+    {
+      "name": "FieldOfView",
+      "pretty": "FOV",
+      "feature": "Video.Video",
+      "physicalUnit": "Angle",
+      "activationGroup": "",
+      "label": "Field Of View",
+      "definition": "Defines field of view."
+    },
+    {
+      "name": "InputSource",
+      "pretty": "ISrc",
+      "feature": "Video.Video",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Input Source",
+      "definition": "Defines media input source e.g. a camera input."
+    },
+    {
+      "name": "VideoBlendMode",
+      "pretty": "BlendMode",
+      "feature": "Video.Video",
+      "physicalUnit": "None",
+      "activationGroup": "",
+      "label": "Video Blend Mode",
+      "definition": "Defines mode of video blending."
+    },
+    {
+      "name": "VideoSoundVolume(n)",
+      "pretty": "Volume(n)",
+      "feature": "Video.Video",
+      "physicalUnit": "Percent",
+      "activationGroup": "",
+      "label": "Video Sound Volume",
+      "definition": "Adjusts sound volume."
+    }
+  ]
+}

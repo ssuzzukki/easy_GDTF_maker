@@ -1,0 +1,144 @@
+/**
+ * validator.js
+ * プロジェクト設定の整合性チェック（日本語エラー / 警告メッセージ生成）
+ */
+
+import { hasInvalidGdtfNameChars } from './sanitize.js';
+
+/**
+ * プロジェクトを検証し、errors（出力前に修正推奨）と warnings（注意喚起）を返す
+ */
+export function validateProject(project, totalVertexCount = 0) {
+  const errors = [];
+  const warnings = [];
+
+  // 1. 基本メタデータと Annex C Name 制約
+  if (!project.meta?.manufacturer?.trim()) {
+    errors.push('メーカー名（Manufacturer）が未入力です。');
+  }
+  if (!project.meta?.name?.trim()) {
+    errors.push('機種名（Name）が未入力です。');
+  } else if (hasInvalidGdtfNameChars(project.meta.name)) {
+    warnings.push(
+      '機種名（Name）に日本語やピリオド(.)など GDTF Name 制約外の文字が含まれています。書き出し時は自動で英数字 ID に変換されます（表示名は LongName に保持されます）。',
+    );
+  }
+
+  // 2. 寸法チェック
+  const dims = project.dimensionsMm || {};
+  if ((dims.x || 0) <= 0 || (dims.y || 0) <= 0 || (dims.z || 0) <= 0) {
+    errors.push('全体サイズ（X / Y / Z mm）は 1mm 以上の値を入力してください。');
+  }
+
+  // 3. 3Dモデルの頂点数警告（GDTF 1.2 推奨上限 1,200 頂点）
+  if (totalVertexCount > 1200) {
+    warnings.push(
+      `3Dモデルの合計頂点数が ${totalVertexCount} 頂点あります（GDTF 推奨上限: 1,200 頂点）。動作が重い場合は軽量化した .glb の利用をおすすめします。`,
+    );
+  }
+
+  // 4. ホイールチェック
+  const wheelIds = new Set((project.wheels || []).map((w) => w.id));
+  for (const w of project.wheels || []) {
+    if (!w.slots || w.slots.length === 0) {
+      warnings.push(`ホイール「${w.name}」にスロットが1つもありません。`);
+    }
+    if (hasInvalidGdtfNameChars(w.name)) {
+      warnings.push(`ホイール名「${w.name}」の日本語・禁止記号は書き出し時に英数字へ自動変換されます。`);
+    }
+  }
+
+  // 5. DMX モード別のチャンネル検証
+  if (!project.dmxModes || project.dmxModes.length === 0) {
+    errors.push('DMX モードが1つもありません。');
+  }
+
+  for (const mode of project.dmxModes || []) {
+    if (!mode.name?.trim()) {
+      errors.push('名前が空の DMX モードがあります。');
+    } else if (hasInvalidGdtfNameChars(mode.name)) {
+      warnings.push(`DMX モード名「${mode.name}」の日本語・禁止記号は書き出し時に英数字へ自動変換されます。`);
+    }
+
+    const usedOffsets = new Map(); // offset -> label
+    const usedGeomAttrCombos = new Map(); // `${effectiveRole}::${primaryAttr}` -> chLabel
+    let maxCh = 0;
+
+    for (const ch of mode.channels || []) {
+      const start = Number(ch.offset) || 0;
+      const bytes = ch.resolution === 2 ? 2 : 1;
+      if (start < 1 || start + bytes - 1 > 512) {
+        errors.push(`モード「${mode.name}」の CH${start} は 1〜512 の範囲外です。`);
+      }
+      for (let b = 0; b < bytes; b += 1) {
+        const addr = start + b;
+        if (usedOffsets.has(addr)) {
+          errors.push(`モード「${mode.name}」の CH${addr} が重複しています（${usedOffsets.get(addr)} と衝突）。`);
+        } else {
+          usedOffsets.set(addr, ch.functions?.[0]?.attribute || `CH${start}`);
+        }
+        if (addr > maxCh) maxCh = addr;
+      }
+
+      // レンジの重複・隙間・Geometry×Attribute 重複チェック
+      const funcs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      if (funcs.length === 0) {
+        errors.push(`モード「${mode.name}」の CH${start} に機能が設定されていません。`);
+      } else {
+        const primaryAttr = funcs[0].attribute || 'NoFeature';
+        const effectiveRole =
+          project.templateId === 'led_tape_pixel'
+            ? 'root'
+            : project.templateId === 'moving_head'
+              ? ch.geometryRole || 'beam'
+              : ch.geometryRole === 'beam'
+                ? 'beam'
+                : 'root';
+        const comboKey = `${effectiveRole}::${primaryAttr}`;
+        if (primaryAttr !== 'NoFeature') {
+          if (usedGeomAttrCombos.has(comboKey)) {
+            const prevCh = usedGeomAttrCombos.get(comboKey);
+            errors.push(
+              `モード「${mode.name}」の ${prevCh} と CH${start} が同じ部位(${effectiveRole})・同じ属性(${primaryAttr})で重複しています。片方の Attribute（例: Effects1Rate / ColorMacro2 等）または部位を変更してください。`,
+            );
+          } else {
+            usedGeomAttrCombos.set(comboKey, `CH${start}`);
+          }
+        }
+
+        if ((funcs[0].dmxFrom ?? 0) !== 0) {
+          warnings.push(`モード「${mode.name}」CH${start} の最初の機能開始値が 0 ではありません（書き出し時に 0 から開始するよう自動補正します）。`);
+        }
+        for (let i = 0; i < funcs.length; i += 1) {
+          const fn = funcs[i];
+          if (i > 0 && (fn.dmxFrom ?? 0) <= (funcs[i - 1].dmxFrom ?? 0)) {
+            errors.push(`モード「${mode.name}」CH${start} 内の機能 DMX 開始値が重複・逆転しています。`);
+          }
+          if (fn.wheelId && !wheelIds.has(fn.wheelId)) {
+            errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
+          }
+        }
+      }
+    }
+
+    if (project.templateId === 'led_tape_pixel') {
+      const pxCount = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
+      const pxChCount = (project.pixelConfig?.pixelChannels || []).length;
+      const totalPixelCh = maxCh + pxCount * pxChCount;
+      if (pxChCount === 0) {
+        errors.push('ピクセル制御モードでは 1ピクセルあたりのチャンネル構成を最低 1ch 設定してください。');
+      }
+      if (totalPixelCh > 512) {
+        warnings.push(
+          `LEDテープの総チャンネル数が ${totalPixelCh}ch となり、1ユニバース（512ch）を超えています。ピクセル数を減らすか分割運用を検討してください。`,
+        );
+      }
+    }
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+    warnings,
+  };
+}

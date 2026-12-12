@@ -1,0 +1,124 @@
+/**
+ * step4Export.js
+ * Step 4：バリデーション結果表示・サムネイル生成/アップロード・.gdtf 書き出しUI
+ */
+
+import { validateProject } from '../gdtf/validator.js';
+import { buildGdtfPackage, triggerBrowserDownload } from '../gdtf/exporter.js';
+import { convertImageFileToGoboPng } from '../gdtf/goboGenerator.js';
+import { escapeXml, sanitizeGdtfName } from '../gdtf/sanitize.js';
+
+export function renderStep4(container, project, actions, totalVertexCount = 0) {
+  const result = validateProject(project, totalVertexCount);
+  const safeMfg = sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic').replace(/\s+/g, '_');
+  const safeName = sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture').replace(/\s+/g, '_');
+  const expectedFileName = `${safeMfg}@${safeName}.gdtf`;
+
+  container.innerHTML = `
+    <div class="section-box">
+      <h2 class="section-title">1. 設定チェック（バリデーション）</h2>
+      <ul class="alert-list">
+        ${
+          result.errors.length === 0 && result.warnings.length === 0
+            ? '<li class="alert-item alert-ok">問題は見つかりませんでした。そのまま .gdtf ファイルを出力できます。</li>'
+            : ''
+        }
+        ${result.errors.map((e) => `<li class="alert-item alert-error">[エラー] ${escapeXml(e)}</li>`).join('')}
+        ${result.warnings.map((w) => `<li class="alert-item alert-warn">[注意] ${escapeXml(w)}</li>`).join('')}
+      </ul>
+    </div>
+
+    <div class="section-box">
+      <h2 class="section-title">2. サムネイル画像（thumbnail.png / 任意）</h2>
+      <p class="hint-text">右側の 3D プレビューを好きな角度に回してから「3Dビューから撮影」を押すと自動生成できます。</p>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        ${
+          project.thumbnailDataUrl
+            ? `<img class="thumb-preview" src="${project.thumbnailDataUrl}" alt="thumbnail" />`
+            : `<div class="thumb-preview" style="display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 11px;">未設定</div>`
+        }
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <button type="button" class="btn btn-primary" id="btnCaptureThumb">現在の 3D ビューから撮影</button>
+          <label class="btn">
+            画像ファイルをアップロード
+            <input type="file" accept="image/*" id="inputUploadThumb" hidden />
+          </label>
+          ${
+            project.thumbnailDataUrl
+              ? '<button type="button" class="btn btn-danger btn-sm" id="btnClearThumb">サムネイルを消す</button>'
+              : ''
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="section-box">
+      <h2 class="section-title">3. GDTF ファイル書き出し</h2>
+      <p class="hint-text">出力ファイル名: <strong class="mono">${escapeXml(expectedFileName)}</strong></p>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <button type="button" class="btn btn-primary" id="btnExportGdtf" ${!result.isValid ? 'disabled title="エラーを解消してから出力してください"' : ''}>
+          .gdtf を生成してダウンロード
+        </button>
+        <span id="exportStatusText" class="hint-text"></span>
+      </div>
+      <p class="hint-text" style="margin-top: 10px;">
+        ※ ダウンロード後、必要に応じて公式 GDTF Fixture Builder にインポートして最終確認を行ってください。
+      </p>
+    </div>
+
+    <div class="step-footer">
+      <button type="button" class="btn" data-go-step="3">← 戻る（ホイール・DMX）</button>
+      <span></span>
+    </div>
+  `;
+
+  container.querySelector('#btnCaptureThumb')?.addEventListener('click', () => {
+    const dataUrl = actions.captureThumbnail();
+    if (dataUrl) {
+      project.thumbnailDataUrl = dataUrl;
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+      actions.showToast('3Dビューからサムネイルを撮影しました');
+    }
+  });
+
+  container.querySelector('#inputUploadThumb')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      project.thumbnailDataUrl = await convertImageFileToGoboPng(file);
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    } catch (err) {
+      actions.showToast(err.message);
+    }
+  });
+
+  container.querySelector('#btnClearThumb')?.addEventListener('click', () => {
+    project.thumbnailDataUrl = '';
+    actions.onSoftChange();
+    actions.rerenderCurrentStep();
+  });
+
+  container.querySelector('#btnExportGdtf')?.addEventListener('click', async () => {
+    const statusEl = container.querySelector('#exportStatusText');
+    const btn = container.querySelector('#btnExportGdtf');
+    try {
+      btn.disabled = true;
+      if (statusEl) statusEl.textContent = 'GLB / XML / ZIP を生成中...';
+      const pkg = await buildGdtfPackage(project);
+      triggerBrowserDownload(pkg.blob, pkg.fileName);
+      if (statusEl) statusEl.textContent = `完了: ${pkg.fileName}（総頂点数: ${pkg.totalVertexCount}）`;
+      actions.showToast(`${pkg.fileName} をダウンロードしました`);
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `失敗: ${err.message}`;
+      actions.showToast(`書き出しエラー: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  container.querySelector('[data-go-step]')?.addEventListener('click', () => {
+    actions.goToStep(Number(container.querySelector('[data-go-step]').getAttribute('data-go-step')));
+  });
+}

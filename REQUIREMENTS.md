@@ -56,8 +56,8 @@
 
 | テンプレート | 想定機材の例 | 基本 `Geometry` 構造 | デフォルト `BeamType` |
 |---|---|---|---|
-| **固定ライト（パー / スポット等）** | Stage Evolution Mini Par Tri | `Body` → `Beam` | `Wash` / `Spot` |
-| **ムービングヘッド** | SilverStar MX Indigo2000 | `Base` → `Yoke(Axis)` → `Head(Axis)` → `Beam` | `Spot` / `Wash` |
+| **固定ライト（パー / スポット等）** | 一般的な LED パーライト | `Body` → `Beam` | `Wash` / `Spot` |
+| **ムービングヘッド** | 一般的なスポット型ムービングヘッド | `Base` → `Yoke(Axis)` → `Head(Axis)` → `Beam` | `Spot` / `Wash` |
 | **LEDテープライト（単一ゾーン）** | 単色 / 1ゾーン RGB テープ | `Body` → `Beam` | `Glow` / `Wash` |
 | **LEDテープライト（ピクセル制御）** | アドレサブル LED テープ | `Body` + `Pixel` + `GeometryReference`（自動展開） | `Glow` |
 
@@ -180,9 +180,9 @@
 - JSON プロジェクト保存・読込 ＋ `ARCHITECTURE.md` ＋ `vendor/` 同梱 ＋ GitHub Pages 公開
 
 #### Phase 1 受け入れ基準（Acceptance Criteria）
-本ツールを使って以下の 3機材を生成し、**公式 GDTF Fixture Builder にインポートしてエラーなしで読み込めること**（および展開した ZIP 内に `description.xml`・`models/gltf/*.glb`・`wheels/*.png`・`thumbnail.png` が仕様通り格納されていること）：
-1. **固定ライト**: `Stage Evolution Mini Par Tri`（B7ch モード）
-2. **ムービングヘッド**: `SilverStar MX Indigo2000`（カラーホイール＋ゴボホイール＋番号PNG＋Pan/Tilt）
+本ツールを使って以下の 3パターンの機材を生成し、**公式 GDTF Fixture Builder にインポートしてエラーなしで読み込めること**（および展開した ZIP 内に `description.xml`・`models/gltf/*.glb`・`wheels/*.png`・`thumbnail.png` が仕様通り格納されていること）：
+1. **固定ライト**: 汎用 RGB LED パーライト（7ch モード）
+2. **ムービングヘッド**: 汎用ムービングスポット（14ch モード：カラーホイール＋ゴボホイール＋番号PNG＋Pan/Tilt）
 3. **LEDテープライト（ピクセル制御）**: 共通チャンネル＋RGB ピクセル展開
 
 ### Phase 2（拡張・将来的な再実装）

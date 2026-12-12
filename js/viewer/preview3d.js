@@ -1,0 +1,310 @@
+/**
+ * preview3d.js
+ * Three.js によるリアルタイム 3D プレビュー＆サムネイル PNG キャプチャ
+ * 吊り下げ向き（Y=0 が取付面、-Y 方向に灯体が下がり -Y 方向に照射）で描画する
+ */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildPartObject3D, computeFixtureLayout, countVertices } from '../gdtf/modelBuilder.js';
+import { mmToMeters } from '../gdtf/sanitize.js';
+
+export class FixturePreview3D {
+  constructor(containerEl) {
+    this.containerEl = containerEl;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x101216);
+
+    const w = Math.max(200, containerEl.clientWidth);
+    const h = Math.max(200, containerEl.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.01, 30);
+    this.camera.position.set(0.65, -0.15, 0.85);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      preserveDrawingBuffer: true, // サムネイル撮影用
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    containerEl.appendChild(this.renderer.domElement);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    // Blender 風の操作感：中ドラッグで回転、Shift+中ドラッグで移動、ホイールで拡大縮小（慣性オフ）
+    this.controls.enableDamping = false;
+    this.controls.screenSpacePanning = true;
+    this.controls.rotateSpeed = 1.0;
+    this.controls.panSpeed = 1.0;
+    this.controls.zoomSpeed = 1.1;
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+    this.controls.target.set(0, -0.2, 0);
+
+    // Windows ブラウザで中クリック時にオートスクロールアイコンが出ないように抑止
+    this.renderer.domElement.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+    this.renderer.domElement.addEventListener('auxclick', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+
+    // ライティング
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    dirLight.position.set(2, 3, 2);
+    this.scene.add(dirLight);
+    const backLight = new THREE.DirectionalLight(0x9fb8e8, 0.45);
+    backLight.position.set(-2, -1, -2);
+    this.scene.add(backLight);
+
+    // 天井グリッド（Y=0 取付面）＋ 軸ヘルパー
+    const grid = new THREE.GridHelper(2, 20, 0x3b4454, 0x252a33);
+    this.scene.add(grid);
+    const axes = new THREE.AxesHelper(0.2);
+    this.scene.add(axes);
+
+    this.fixtureGroup = new THREE.Group();
+    this.scene.add(this.fixtureGroup);
+
+    this.yokeGroup = null;
+    this.headGroup = null;
+    this.beamMaterials = [];
+    this.currentBuildId = 0;
+
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(containerEl);
+
+    this.animate = this.animate.bind(this);
+    this.rafId = requestAnimationFrame(this.animate);
+  }
+
+  handleResize() {
+    const w = Math.max(100, this.containerEl.clientWidth);
+    const h = Math.max(100, this.containerEl.clientHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  animate() {
+    this.rafId = requestAnimationFrame(this.animate);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * 現在のプロジェクト状態から 3D メッシュとビームを再構築する
+   * @returns {Promise<number>} 合計頂点数
+   */
+  async updateFromProject(project) {
+    const buildId = ++this.currentBuildId;
+    const layout = computeFixtureLayout(project);
+
+    const newGroup = new THREE.Group();
+    let newYokeGroup = null;
+    let newHeadGroup = null;
+    const newBeamMats = [];
+    let totalVertices = 0;
+
+    const beamColor = new THREE.Color(project.previewTest?.beamColor || '#ffffff');
+
+    if (layout.isMoving) {
+      const baseObj = await buildPartObject3D(project.models?.parts?.base, layout.parts.base.sizeM);
+      const yokeObj = await buildPartObject3D(project.models?.parts?.yoke, layout.parts.yoke.sizeM);
+      const headObj = await buildPartObject3D(project.models?.parts?.head, layout.parts.head.sizeM);
+      if (buildId !== this.currentBuildId) return totalVertices;
+
+      totalVertices += countVertices(baseObj) + countVertices(yokeObj) + countVertices(headObj);
+
+      newYokeGroup = new THREE.Group();
+      // GDTF Z-up (0, 0, z) -> Three.js Y-up (0, z, 0)
+      newYokeGroup.position.set(0, layout.parts.yoke.gdtfPos.z, 0);
+      newYokeGroup.add(yokeObj);
+
+      newHeadGroup = new THREE.Group();
+      newHeadGroup.position.set(0, layout.parts.head.gdtfPos.z, 0);
+      newHeadGroup.add(headObj);
+
+      const beamPreview = this.createBeamPreviewObject(project.beam, beamColor, newBeamMats);
+      beamPreview.position.set(0, layout.beamGdtfPos.z, 0);
+      newHeadGroup.add(beamPreview);
+
+      newYokeGroup.add(newHeadGroup);
+      newGroup.add(baseObj);
+      newGroup.add(newYokeGroup);
+    } else if (project.templateId === 'led_tape_pixel') {
+      const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
+      if (buildId !== this.currentBuildId) return totalVertices;
+      totalVertices += countVertices(bodyObj);
+      newGroup.add(bodyObj);
+
+      // ピクセルドットを X 軸に沿って等間隔に可視化
+      const count = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
+      const lenX = layout.parts.body.sizeM.x;
+      const stepX = lenX / count;
+      const pixelW = Math.max(0.004, Math.min(stepX * 0.7, layout.parts.body.sizeM.y));
+      const dotGeom = new THREE.BoxGeometry(pixelW, 0.004, pixelW);
+      const dotMat = new THREE.MeshBasicMaterial({ color: beamColor });
+      newBeamMats.push(dotMat);
+
+      for (let i = 0; i < count; i += 1) {
+        const pxX = -lenX / 2 + stepX * (i + 0.5);
+        const dot = new THREE.Mesh(dotGeom, dotMat);
+        dot.position.set(pxX, layout.beamGdtfPos.z - 0.002, 0);
+        newGroup.add(dot);
+      }
+      totalVertices += 24; // pixel 1種分のモデル想定頂点
+    } else {
+      const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
+      if (buildId !== this.currentBuildId) return totalVertices;
+      totalVertices += countVertices(bodyObj);
+      newGroup.add(bodyObj);
+
+      const beamPreview = this.createBeamPreviewObject(project.beam, beamColor, newBeamMats);
+      beamPreview.position.set(0, layout.beamGdtfPos.z, 0);
+      newGroup.add(beamPreview);
+    }
+
+    // 古いジオメトリ・マテリアルを破棄して差し替え
+    this.disposeGroup(this.fixtureGroup);
+    this.scene.remove(this.fixtureGroup);
+
+    this.fixtureGroup = newGroup;
+    this.yokeGroup = newYokeGroup;
+    this.headGroup = newHeadGroup;
+    this.beamMaterials = newBeamMats;
+    this.scene.add(this.fixtureGroup);
+
+    this.applyTestTransforms(project.previewTest);
+
+    // ターゲット中心を機材の高さ半分に自動調整（初回やサイズ極変時）
+    const box = new THREE.Box3().setFromObject(this.fixtureGroup);
+    if (!box.isEmpty()) {
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      this.controls.target.copy(center);
+    }
+
+    return totalVertices;
+  }
+
+  /**
+   * テスト用の Pan/Tilt 回転と発光色をメッシュ再構築なしで適用する
+   */
+  applyTestTransforms(previewTest) {
+    if (!previewTest) return;
+    if (this.yokeGroup) {
+      // GDTF Pan = Z軸回転 -> Three.js Y軸回転
+      this.yokeGroup.rotation.y = THREE.MathUtils.degToRad(previewTest.panDeg || 0);
+    }
+    if (this.headGroup) {
+      // GDTF Tilt = X軸回転 -> Three.js X軸回転
+      this.headGroup.rotation.x = THREE.MathUtils.degToRad(previewTest.tiltDeg || 0);
+    }
+    const color = new THREE.Color(previewTest.beamColor || '#ffffff');
+    for (const mat of this.beamMaterials) {
+      mat.color.copy(color);
+    }
+  }
+
+  createBeamPreviewObject(beam, color, matCollector) {
+    const group = new THREE.Group();
+    const radiusM = Math.max(0.005, mmToMeters(beam.beamRadius ?? 30));
+
+    if (beam.beamType === 'None') return group;
+
+    // レンズ面の発光ディスク
+    const discMat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+    matCollector.push(discMat);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(radiusM, 16), discMat);
+    disc.rotation.x = Math.PI / 2;
+    group.add(disc);
+
+    if (beam.beamType === 'Glow') {
+      return group;
+    }
+
+    // 半透明の照射コーン（-Y 方向に長さ 0.55m 伸ばす）
+    const lengthM = 0.55;
+    const halfAngleRad = THREE.MathUtils.degToRad(Math.min(75, Math.max(2, (beam.beamAngle || 15) / 2)));
+    const endRadius = radiusM + Math.tan(halfAngleRad) * lengthM;
+
+    const coneGeom = new THREE.CylinderGeometry(radiusM, endRadius, lengthM, 20, 1, true);
+    const coneMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    matCollector.push(coneMat);
+
+    const cone = new THREE.Mesh(coneGeom, coneMat);
+    cone.position.set(0, -lengthM / 2, 0);
+    group.add(cone);
+    return group;
+  }
+
+  /**
+   * 現在の 3D ビューから正方形のサムネイル PNG DataURL を撮影する
+   */
+  captureThumbnailDataUrl(size = 256) {
+    this.renderer.render(this.scene, this.camera);
+    const srcCanvas = this.renderer.domElement;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = size;
+    outCanvas.height = size;
+    const ctx = outCanvas.getContext('2d');
+    if (!ctx) return '';
+
+    const minSide = Math.min(srcCanvas.width, srcCanvas.height);
+    const sx = (srcCanvas.width - minSide) / 2;
+    const sy = (srcCanvas.height - minSide) / 2;
+    ctx.drawImage(srcCanvas, sx, sy, minSide, minSide, 0, 0, size, size);
+    return outCanvas.toDataURL('image/png');
+  }
+
+  /**
+   * Blender 風の視点プリセット切替（正面 / 側面 / 上面 / リセット）
+   */
+  setViewPreset(preset) {
+    const target = this.controls.target.clone();
+    const dist = Math.max(0.45, this.camera.position.distanceTo(target));
+
+    if (preset === 'front') {
+      this.camera.position.set(target.x, target.y, target.z + dist);
+    } else if (preset === 'side') {
+      this.camera.position.set(target.x + dist, target.y, target.z);
+    } else if (preset === 'top') {
+      this.camera.position.set(target.x, target.y + dist, target.z + 0.001);
+    } else {
+      // reset
+      this.camera.position.set(target.x + dist * 0.55, target.y + dist * 0.2, target.z + dist * 0.8);
+    }
+    this.camera.lookAt(target);
+    this.controls.update();
+  }
+
+  disposeGroup(group) {
+    if (!group) return;
+    group.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.rafId);
+    this.resizeObserver.disconnect();
+    this.disposeGroup(this.fixtureGroup);
+    this.renderer.dispose();
+  }
+}

@@ -1,0 +1,979 @@
+/**
+ * step3DmxWheels.js
+ * Step 3：ホイール（Color / Gobo）設定 ＋ DMX モード・チャンネル・レンジ分割・ピクセル設定UI
+ */
+
+import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
+import { createSimpleChannel, createWheelChannel } from '../state/projectState.js';
+import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
+import { convertImageFileToGoboPng, generateNumberedGoboDataUrl } from '../gdtf/goboGenerator.js';
+import { escapeXml, sanitizeGdtfName } from '../gdtf/sanitize.js';
+
+let activeModeIndex = 0;
+let attrSearchQuery = '';
+
+export function renderStep3(container, project, actions) {
+  if (!project.dmxModes || project.dmxModes.length === 0) {
+    project.dmxModes = [{ id: 'mode_1', name: 'Standard', channels: [] }];
+  }
+  if (activeModeIndex >= project.dmxModes.length) activeModeIndex = 0;
+  const activeMode = project.dmxModes[activeModeIndex];
+  const isPixel = project.templateId === 'led_tape_pixel';
+  const isMoving = project.templateId === 'moving_head';
+
+  container.innerHTML = `
+    <!-- 1. ホイール設定 -->
+    <div class="section-box">
+      <h2 class="section-title">
+        <span>1. ホイール設定（Color Wheel / Gobo Wheel）</span>
+        <div style="display: flex; gap: 6px;">
+          <button type="button" class="btn btn-sm" id="btnAddColorWheel">+ Color Wheel</button>
+          <button type="button" class="btn btn-sm" id="btnAddGoboWheel">+ Gobo Wheel</button>
+        </div>
+      </h2>
+      <p class="hint-text">Color はカラーコードで指定、Gobo は画像なしでも自動で番号入り PNG を生成します。</p>
+      ${renderWheelsHtml(project.wheels || [])}
+    </div>
+
+    ${isPixel ? renderPixelConfigHtml(project, activeMode) : ''}
+
+    <!-- 2. DMX モード＆チャンネル -->
+    <div class="section-box">
+      <h2 class="section-title">
+        <span>2. DMX モード・チャンネル設定</span>
+        <button type="button" class="btn btn-sm" id="btnAddDmxMode">+ モード追加</button>
+      </h2>
+
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+        ${project.dmxModes
+          .map(
+            (m, i) => `
+          <button type="button" class="btn btn-sm ${i === activeModeIndex ? 'btn-primary' : ''}" data-select-mode="${i}">
+            ${escapeXml(m.name || `Mode${i + 1}`)}
+          </button>
+        `,
+          )
+          .join('')}
+        <span style="margin-left: auto; display: inline-flex; gap: 6px; align-items: center;">
+          <label class="inline-label">モード名:
+            <input type="text" id="inputModeName" value="${escapeXml(activeMode.name)}" style="width: 120px;" />
+          </label>
+          ${
+            project.dmxModes.length > 1
+              ? `<button type="button" class="btn btn-sm btn-danger" id="btnDeleteMode">モード削除</button>`
+              : ''
+          }
+        </span>
+      </div>
+
+      <!-- 機能パレット -->
+      <div style="margin-bottom: 10px;">
+        <div class="field-label" style="margin-bottom: 5px;">
+          ${isPixel ? '共通チャンネルを追加（先頭 ch に追加されます）' : '機能パレットからチャンネルを追加（クリックで次の空き ch に追加）'}
+        </div>
+        <div class="palette-grid">
+          ${FUNCTION_PALETTE.map(
+            (item) => `<button type="button" class="btn btn-sm" data-palette="${item.id}">${escapeXml(item.label)}</button>`,
+          ).join('')}
+        </div>
+      </div>
+
+      <!-- GDTF 標準属性検索 -->
+      <div style="margin-bottom: 12px;">
+        <div class="field-label" style="margin-bottom: 4px;">パレットに無い機能は GDTF 属性辞書から検索して追加</div>
+        <div style="display: flex; gap: 6px;">
+          <input type="text" id="inputAttrSearch" value="${escapeXml(attrSearchQuery)}" placeholder="例: Prism, Iris, Frost, Control, Zoom..." style="flex: 1;" />
+        </div>
+        <div id="attrSearchResults" class="attr-search-results" ${attrSearchQuery.trim() ? '' : 'hidden'}></div>
+      </div>
+
+      <!-- チャンネル一覧 -->
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+        <span class="field-label">チャンネル割り当て一覧</span>
+        <button type="button" class="btn btn-sm" id="btnFillGapChannels" title="間の抜けている ch 番号を未使用(NoFeature)として埋めます">
+          空きchを未使用(NoFeature)で埋める
+        </button>
+      </div>
+      <div id="channelListHost">
+        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], isMoving)}
+      </div>
+    </div>
+
+    <div class="step-footer">
+      <button type="button" class="btn" data-go-step="2">← 戻る（3Dモデル・光）</button>
+      <button type="button" class="btn btn-primary" data-go-step="4">次へ（確認・書き出し） →</button>
+    </div>
+  `;
+
+  bindWheelEvents(container, project, actions);
+  if (isPixel) bindPixelEvents(container, project, actions);
+  bindDmxEvents(container, project, activeMode, actions);
+  renderAttrSearchResults(container, project, activeMode, actions);
+
+  container.querySelectorAll('[data-go-step]').forEach((btn) => {
+    btn.addEventListener('click', () => actions.goToStep(Number(btn.getAttribute('data-go-step'))));
+  });
+}
+
+function renderWheelsHtml(wheels) {
+  if (wheels.length === 0) {
+    return '<p class="hint-text">ホイールは未登録です（Color / Gobo ホイールを使う機材のみ追加してください）。</p>';
+  }
+
+  return wheels
+    .map((w, wIdx) => {
+      let goboNum = 0;
+      const slotsHtml = (w.slots || [])
+        .map((slot, sIdx) => {
+          if (!slot.isOpen && w.type === 'gobo') goboNum += 1;
+          const previewSrc =
+            w.type === 'gobo' && !slot.isOpen ? slot.imageDataUrl || generateNumberedGoboDataUrl(String(goboNum)) : '';
+
+          return `
+            <div class="wheel-slot-row">
+              <span class="mono" style="color: var(--text-muted);">#${sIdx + 1}</span>
+              <input type="text" data-slot-name="${wIdx}:${sIdx}" value="${escapeXml(slot.name)}" placeholder="スロット名" />
+              ${
+                w.type === 'color'
+                  ? slot.isOpen
+                    ? '<span class="hint-text">Open (白/素通し)</span>'
+                    : `<div style="display: flex; align-items: center; gap: 4px;">
+                        <input type="color" data-slot-color="${wIdx}:${sIdx}" value="${escapeXml(slot.colorHex || '#ffffff')}" />
+                        <span class="mono" style="font-size: 11px;">${escapeXml(slot.colorHex || '#ffffff')}</span>
+                       </div>`
+                  : slot.isOpen
+                    ? '<span class="hint-text">Open (素通し)</span>'
+                    : `<div style="display: flex; align-items: center; gap: 6px;">
+                        <img class="gobo-thumb" src="${previewSrc}" alt="gobo" />
+                        <label class="btn btn-sm">
+                          画像
+                          <input type="file" accept="image/*" data-gobo-img="${wIdx}:${sIdx}" hidden />
+                        </label>
+                        ${
+                          slot.imageDataUrl
+                            ? `<button type="button" class="btn btn-sm" data-gobo-clear="${wIdx}:${sIdx}">番号に戻す</button>`
+                            : ''
+                        }
+                       </div>`
+              }
+              <span class="hint-text">${slot.isOpen ? 'Open' : w.type === 'gobo' && !slot.imageDataUrl ? `自動番号(${goboNum})` : ''}</span>
+              <button type="button" class="btn btn-sm btn-danger" data-del-slot="${wIdx}:${sIdx}">削除</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="dmx-channel-card">
+          <div class="dmx-channel-head">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="badge">${w.type === 'color' ? 'Color Wheel' : 'Gobo Wheel'}</span>
+              <input type="text" data-wheel-name="${wIdx}" value="${escapeXml(w.name)}" style="width: 140px;" />
+            </div>
+            <div style="display: flex; gap: 4px;">
+              <button type="button" class="btn btn-sm" data-add-slot="${wIdx}:open">+ Open</button>
+              <button type="button" class="btn btn-sm" data-add-slot="${wIdx}:normal">+ スロット追加</button>
+              <button type="button" class="btn btn-sm btn-danger" data-del-wheel="${wIdx}">ホイール削除</button>
+            </div>
+          </div>
+          <div class="dmx-channel-body">${slotsHtml}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderPixelConfigHtml(project, activeMode) {
+  const cfg = project.pixelConfig;
+  const commonEnd = getNextFreeOffset(activeMode.channels) - 1;
+  const pxChCount = (cfg.pixelChannels || []).length;
+  const totalCh = commonEnd + (cfg.pixelCount || 1) * pxChCount;
+
+  return `
+    <div class="section-box">
+      <h2 class="section-title">LEDテープ ピクセル展開設定</h2>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">ピクセル数</span>
+          <input type="number" min="1" max="300" id="step3PixelCount" value="${cfg.pixelCount}" />
+        </label>
+        <label class="field">
+          <span class="field-label">1ピクセルあたりのチャンネル構成</span>
+          <select id="step3PixelPreset">
+            ${PIXEL_CHANNEL_PRESETS.map(
+              (p) => `<option value="${p.id}" ${cfg.presetId === p.id ? 'selected' : ''}>${p.label}</option>`,
+            ).join('')}
+          </select>
+        </label>
+      </div>
+      <p class="hint-text" style="margin-top: 8px;">
+        合計チャンネル数: <strong class="mono">${totalCh}ch</strong>
+        （共通 ${commonEnd}ch ＋ ${cfg.pixelCount}ピクセル × ${pxChCount}ch）
+        ${totalCh > 512 ? '<span style="color: #f3c46b;"> ※ 512ch を超えています</span>' : ''}
+      </p>
+    </div>
+  `;
+}
+
+function renderChannelsHtml(channels, wheels, isMoving) {
+  if (channels.length === 0) {
+    return '<p class="hint-text">チャンネルがまだありません。上の機能パレットから追加してください。</p>';
+  }
+
+  const sorted = [...channels].sort((a, b) => (a.offset || 0) - (b.offset || 0));
+  return sorted
+    .map((ch) => {
+      const chEnd = ch.resolution === 2 ? `${ch.offset},${ch.offset + 1}` : `${ch.offset}`;
+      const isReserved = ch.functions?.length === 1 && ch.functions[0].attribute === 'NoFeature';
+      return `
+        <div class="dmx-channel-card">
+          <div class="dmx-channel-head">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <strong class="mono">CH ${chEnd}</strong>
+              <label class="inline-label">開始ch:
+                <input type="number" min="1" max="512" data-ch-offset="${ch.id}" value="${ch.offset}" style="width: 58px;" />
+              </label>
+              <select data-ch-res="${ch.id}" class="select-compact">
+                <option value="1" ${ch.resolution !== 2 ? 'selected' : ''}>8 bit (1ch)</option>
+                <option value="2" ${ch.resolution === 2 ? 'selected' : ''}>16 bit (2ch)</option>
+              </select>
+              ${
+                isReserved
+                  ? '<span class="badge">未使用 / 予備 (NoFeature)</span>'
+                  : `
+                <select data-ch-geom="${ch.id}" class="select-compact">
+                  <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                  <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>${isMoving ? 'Base (土台)' : 'Body (本体)'}</option>
+                  ${
+                    isMoving
+                      ? `
+                    <option value="yoke" ${ch.geometryRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
+                    <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+                  `
+                      : ''
+                  }
+                </select>
+                <label class="inline-label">Highlight:
+                  <input type="number" min="0" max="255" data-ch-hl="${ch.id}" value="${ch.highlightVal ?? 0}" style="width: 56px;" />
+                </label>
+              `
+              }
+            </div>
+            <div style="display: flex; gap: 4px;">
+              ${
+                isReserved
+                  ? `<button type="button" class="btn btn-sm" data-toggle-reserved="${ch.id}:enable">機能を設定する</button>`
+                  : `
+                <button type="button" class="btn btn-sm" data-toggle-reserved="${ch.id}:reserve">未使用にする</button>
+                <button type="button" class="btn btn-sm" data-add-func="${ch.id}">+ レンジ分割</button>
+              `
+              }
+              <button type="button" class="btn btn-sm btn-danger" data-del-ch="${ch.id}">削除</button>
+            </div>
+          </div>
+
+          <div class="dmx-channel-body">
+            ${
+              isReserved
+                ? '<span class="hint-text" style="margin: 0;">機能を書き込まずにチャンネル番号のみ確保しています（GDTF出力時は NoFeature として扱われます）。</span>'
+                : (ch.functions || []).map((fn, fIdx) => renderFunctionRow(ch, fn, fIdx, wheels)).join('')
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderFunctionRow(ch, fn, fIdx, wheels) {
+  const isWheelAttr = /Color\d|Gobo\d|Prism\d/i.test(fn.attribute || '') || Boolean(fn.wheelId);
+  const linkedWheel = wheels.find((w) => w.id === fn.wheelId);
+
+  return `
+    <div class="func-row">
+      <div class="func-row-grid">
+        <label class="field">
+          <span class="field-label">Attribute (GDTF属性)</span>
+          <input type="text" data-fn-attr="${ch.id}:${fn.id}" value="${escapeXml(fn.attribute)}" />
+        </label>
+        <label class="field">
+          <span class="field-label">機能ラベル (Name)</span>
+          <input type="text" data-fn-name="${ch.id}:${fn.id}" value="${escapeXml(fn.name)}" />
+        </label>
+        <label class="field">
+          <span class="field-label">DMX開始</span>
+          <input type="number" min="0" max="255" data-fn-from="${ch.id}:${fn.id}" value="${fn.dmxFrom ?? 0}" ${fIdx === 0 ? 'readonly title="先頭機能は常に0から開始します"' : ''} />
+        </label>
+        <label class="field">
+          <span class="field-label">Default</span>
+          <input type="number" min="0" max="255" data-fn-def="${ch.id}:${fn.id}" value="${fn.defaultVal ?? 0}" />
+        </label>
+        <label class="field">
+          <span class="field-label">物理最小</span>
+          <input type="number" step="any" data-fn-pfrom="${ch.id}:${fn.id}" value="${fn.physicalFrom ?? 0}" />
+        </label>
+        <label class="field">
+          <span class="field-label">物理最大</span>
+          <input type="number" step="any" data-fn-pto="${ch.id}:${fn.id}" value="${fn.physicalTo ?? 1}" />
+        </label>
+        <div class="field">
+          <span class="field-label">範囲目安</span>
+          <span class="mono" style="padding: 5px 0; font-size: 11px; color: var(--text-muted);">
+            ${getFuncEndDmx(ch.functions, fIdx)} まで
+          </span>
+        </div>
+        ${
+          ch.functions.length > 1
+            ? `<button type="button" class="btn btn-sm btn-danger" data-del-func="${ch.id}:${fn.id}">×</button>`
+            : '<span></span>'
+        }
+      </div>
+
+      ${
+        isWheelAttr
+          ? `
+        <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <label class="inline-label">連動ホイール:
+            <select data-fn-wheel="${ch.id}:${fn.id}" class="select-compact">
+              <option value="">-- なし --</option>
+              ${wheels
+                .map(
+                  (w) => `<option value="${w.id}" ${fn.wheelId === w.id ? 'selected' : ''}>${escapeXml(w.name)} (${w.slots.length}枠)</option>`,
+                )
+                .join('')}
+            </select>
+          </label>
+          ${
+            linkedWheel
+              ? `
+            <label class="inline-label">
+              <input type="checkbox" data-fn-autosplit="${ch.id}:${fn.id}" ${fn.autoSplitWheel ? 'checked' : ''} />
+              スロットを均等分割で自動割当
+            </label>
+            ${
+              !fn.autoSplitWheel
+                ? `<button type="button" class="btn btn-sm" data-fill-slots="${ch.id}:${fn.id}">スロット表を生成/再計算</button>`
+                : ''
+            }
+          `
+              : ''
+          }
+        </div>
+        ${linkedWheel && !fn.autoSplitWheel ? renderManualSlotSets(ch.id, fn, linkedWheel) : ''}
+      `
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderManualSlotSets(chId, fn, wheel) {
+  const sets = fn.channelSets || [];
+  if (sets.length === 0) {
+    return '<p class="hint-text" style="margin-top: 4px;">「スロット表を生成/再計算」を押すと、ホイール各スロットの DMX 開始値を編集できます。</p>';
+  }
+  return `
+    <div style="margin-top: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 4px;">
+      ${sets
+        .map((cs, idx) => {
+          const slotName = wheel.slots[idx]?.name || cs.name || `Slot ${idx + 1}`;
+          return `
+          <label class="inline-label" style="background: var(--input-bg); padding: 3px 6px; border: 1px solid var(--border); justify-content: space-between;">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${idx + 1}. ${escapeXml(slotName)}</span>
+            <input type="number" min="0" max="255" data-cs-from="${chId}:${fn.id}:${idx}" value="${cs.dmxFrom}" style="width: 52px;" />
+          </label>
+        `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function getFuncEndDmx(funcs, idx) {
+  const sorted = [...funcs].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+  if (idx + 1 >= sorted.length) return 255;
+  return Math.max(0, (sorted[idx + 1].dmxFrom ?? 255) - 1);
+}
+
+function getNextFreeOffset(channels) {
+  let maxCh = 0;
+  for (const ch of channels || []) {
+    const end = (Number(ch.offset) || 1) + (ch.resolution === 2 ? 1 : 0);
+    if (end > maxCh) maxCh = end;
+  }
+  return maxCh + 1;
+}
+
+function bindWheelEvents(container, project, actions) {
+  const addWheel = (type) => {
+    const count = (project.wheels || []).filter((w) => w.type === type).length + 1;
+    const id = `wheel_${type}_${Date.now().toString(36)}`;
+    project.wheels.push({
+      id,
+      name: type === 'color' ? `ColorWheel${count}` : `GoboWheel${count}`,
+      type,
+      slots:
+        type === 'color'
+          ? [
+              { id: `${id}_0`, isOpen: true, name: 'Open', colorHex: '#ffffff' },
+              { id: `${id}_1`, isOpen: false, name: 'Red', colorHex: '#ff2222' },
+            ]
+          : [
+              { id: `${id}_0`, isOpen: true, name: 'Open', imageDataUrl: '', isCustomImage: false },
+              { id: `${id}_1`, isOpen: false, name: 'Gobo 1', imageDataUrl: '', isCustomImage: false },
+            ],
+    });
+    actions.onSoftChange();
+    actions.rerenderCurrentStep();
+  };
+
+  container.querySelector('#btnAddColorWheel')?.addEventListener('click', () => addWheel('color'));
+  container.querySelector('#btnAddGoboWheel')?.addEventListener('click', () => addWheel('gobo'));
+
+  container.querySelectorAll('[data-wheel-name]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const idx = Number(el.getAttribute('data-wheel-name'));
+      project.wheels[idx].name = el.value;
+      actions.onSoftChange();
+    });
+  });
+
+  container.querySelectorAll('[data-del-wheel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-del-wheel'));
+      project.wheels.splice(idx, 1);
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-add-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [wIdxStr, kind] = btn.getAttribute('data-add-slot').split(':');
+      const w = project.wheels[Number(wIdxStr)];
+      const isOpen = kind === 'open';
+      if (w.type === 'color') {
+        w.slots.push({
+          id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          isOpen,
+          name: isOpen ? 'Open' : `Color ${w.slots.length}`,
+          colorHex: isOpen ? '#ffffff' : '#ffcc00',
+        });
+      } else {
+        const goboIdx = w.slots.filter((s) => !s.isOpen).length + 1;
+        w.slots.push({
+          id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          isOpen,
+          name: isOpen ? 'Open' : `Gobo ${goboIdx}`,
+          imageDataUrl: '',
+          isCustomImage: false,
+        });
+      }
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-del-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [wIdx, sIdx] = btn.getAttribute('data-del-slot').split(':').map(Number);
+      project.wheels[wIdx].slots.splice(sIdx, 1);
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-slot-name]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [wIdx, sIdx] = el.getAttribute('data-slot-name').split(':').map(Number);
+      project.wheels[wIdx].slots[sIdx].name = el.value;
+      actions.onSoftChange();
+    });
+  });
+
+  container.querySelectorAll('[data-slot-color]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [wIdx, sIdx] = el.getAttribute('data-slot-color').split(':').map(Number);
+      project.wheels[wIdx].slots[sIdx].colorHex = el.value;
+      actions.onSoftChange();
+    });
+  });
+
+  container.querySelectorAll('[data-gobo-img]').forEach((input) => {
+    input.addEventListener('change', async () => {
+      const [wIdx, sIdx] = input.getAttribute('data-gobo-img').split(':').map(Number);
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const pngDataUrl = await convertImageFileToGoboPng(file);
+        project.wheels[wIdx].slots[sIdx].imageDataUrl = pngDataUrl;
+        project.wheels[wIdx].slots[sIdx].isCustomImage = true;
+        actions.onSoftChange();
+        actions.rerenderCurrentStep();
+      } catch (err) {
+        actions.showToast(err.message);
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-gobo-clear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [wIdx, sIdx] = btn.getAttribute('data-gobo-clear').split(':').map(Number);
+      project.wheels[wIdx].slots[sIdx].imageDataUrl = '';
+      project.wheels[wIdx].slots[sIdx].isCustomImage = false;
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+}
+
+function bindPixelEvents(container, project, actions) {
+  container.querySelector('#step3PixelCount')?.addEventListener('input', (e) => {
+    project.pixelConfig.pixelCount = Math.max(1, Math.min(300, Math.round(Number(e.target.value) || 1)));
+    actions.onGeometryOrDataChange();
+  });
+
+  container.querySelector('#step3PixelPreset')?.addEventListener('change', (e) => {
+    const preset = PIXEL_CHANNEL_PRESETS.find((p) => p.id === e.target.value) || PIXEL_CHANNEL_PRESETS[0];
+    project.pixelConfig.presetId = preset.id;
+    project.pixelConfig.pixelChannels = preset.attributes.map((attr) => ({
+      attribute: attr,
+      label: attr,
+      defaultVal: 255,
+      highlightVal: 255,
+    }));
+    actions.onGeometryOrDataChange();
+    actions.rerenderCurrentStep();
+  });
+}
+
+function bindDmxEvents(container, project, activeMode, actions) {
+  container.querySelector('#btnAddDmxMode')?.addEventListener('click', () => {
+    const idx = project.dmxModes.length + 1;
+    project.dmxModes.push({
+      id: `mode_${Date.now().toString(36)}`,
+      name: `Mode${idx}`,
+      channels: [],
+    });
+    activeModeIndex = project.dmxModes.length - 1;
+    actions.onSoftChange();
+    actions.rerenderCurrentStep();
+  });
+
+  container.querySelectorAll('[data-select-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeModeIndex = Number(btn.getAttribute('data-select-mode'));
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelector('#inputModeName')?.addEventListener('input', (e) => {
+    activeMode.name = e.target.value;
+    actions.onSoftChange();
+  });
+
+  container.querySelector('#btnDeleteMode')?.addEventListener('click', () => {
+    if (project.dmxModes.length <= 1) return;
+    project.dmxModes.splice(activeModeIndex, 1);
+    activeModeIndex = Math.max(0, activeModeIndex - 1);
+    actions.onSoftChange();
+    actions.rerenderCurrentStep();
+  });
+
+  // パレット追加
+  container.querySelectorAll('[data-palette]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pItem = FUNCTION_PALETTE.find((x) => x.id === btn.getAttribute('data-palette'));
+      if (!pItem) return;
+      const nextOffset = getNextFreeOffset(activeMode.channels);
+      const role = project.templateId === 'led_tape_pixel' ? 'root' : pItem.geometryRole;
+      const resolvedAttr = pickNonDuplicateAttribute(activeMode.channels, role, pItem.attribute, actions.showToast);
+
+      if (pItem.needsWheelKind) {
+        const matchedWheel = (project.wheels || []).find((w) => w.type === pItem.needsWheelKind);
+        activeMode.channels.push(createWheelChannel(nextOffset, resolvedAttr, role, matchedWheel?.id || ''));
+      } else {
+        activeMode.channels.push(
+          createSimpleChannel(
+            nextOffset,
+            resolvedAttr,
+            role,
+            pItem.resolution,
+            pItem.defaultVal,
+            pItem.highlightVal,
+            pItem.physicalFrom,
+            pItem.physicalTo,
+            pItem.master || 'None',
+          ),
+        );
+      }
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  // 属性検索
+  container.querySelector('#inputAttrSearch')?.addEventListener('input', (e) => {
+    attrSearchQuery = e.target.value;
+    renderAttrSearchResults(container, project, activeMode, actions);
+  });
+
+  const findCh = (chId) => activeMode.channels.find((c) => c.id === chId);
+  const findFn = (chId, fnId) => findCh(chId)?.functions?.find((f) => f.id === fnId);
+
+  container.querySelectorAll('[data-ch-offset]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const ch = findCh(el.getAttribute('data-ch-offset'));
+      if (ch) {
+        ch.offset = Math.max(1, Math.min(512, Math.round(Number(el.value) || 1)));
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-ch-res]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const ch = findCh(sel.getAttribute('data-ch-res'));
+      if (ch) {
+        ch.resolution = Number(sel.value) === 2 ? 2 : 1;
+        actions.onSoftChange();
+        actions.rerenderCurrentStep();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-ch-geom]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const ch = findCh(sel.getAttribute('data-ch-geom'));
+      if (ch) {
+        ch.geometryRole = sel.value;
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-ch-hl]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const ch = findCh(el.getAttribute('data-ch-hl'));
+      if (ch) {
+        ch.highlightVal = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelector('#btnFillGapChannels')?.addEventListener('click', () => {
+    const used = new Set();
+    let maxCh = 0;
+    for (const c of activeMode.channels) {
+      const start = Number(c.offset) || 1;
+      const bytes = c.resolution === 2 ? 2 : 1;
+      for (let b = 0; b < bytes; b += 1) {
+        used.add(start + b);
+        if (start + b > maxCh) maxCh = start + b;
+      }
+    }
+    let added = 0;
+    for (let i = 1; i <= maxCh; i += 1) {
+      if (!used.has(i)) {
+        activeMode.channels.push(createSimpleChannel(i, 'NoFeature', 'root', 1, 0, 0, 0, 1));
+        added += 1;
+      }
+    }
+    if (added > 0) {
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+      actions.showToast(`空いていた ${added} ch を未使用(NoFeature)として確保しました`);
+    } else {
+      actions.showToast('途中に空いている ch はありませんでした');
+    }
+  });
+
+  container.querySelectorAll('[data-toggle-reserved]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [chId, action] = btn.getAttribute('data-toggle-reserved').split(':');
+      const ch = findCh(chId);
+      if (!ch) return;
+      if (action === 'reserve') {
+        ch.geometryRole = 'root';
+        ch.highlightVal = 0;
+        ch.master = 'None';
+        ch.functions = [
+          {
+            id: `cf_${Date.now().toString(36)}`,
+            name: 'NoFeature',
+            attribute: 'NoFeature',
+            dmxFrom: 0,
+            dmxTo: 255,
+            defaultVal: 0,
+            physicalFrom: 0,
+            physicalTo: 1,
+            wheelId: '',
+            channelSets: [],
+          },
+        ];
+      } else {
+        ch.functions = [
+          {
+            id: `cf_${Date.now().toString(36)}`,
+            name: 'Control1',
+            attribute: 'Control1',
+            dmxFrom: 0,
+            dmxTo: 255,
+            defaultVal: 0,
+            physicalFrom: 0,
+            physicalTo: 1,
+            wheelId: '',
+            channelSets: [],
+          },
+        ];
+      }
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-del-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-del-ch');
+      activeMode.channels = activeMode.channels.filter((c) => c.id !== id);
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-add-func]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ch = findCh(btn.getAttribute('data-add-func'));
+      if (!ch) return;
+      const last = ch.functions[ch.functions.length - 1];
+      const nextFrom = Math.min(255, (last?.dmxFrom ?? 0) + 32);
+      ch.functions.push({
+        id: `cf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        name: sanitizeGdtfName(`${last?.attribute || 'Func'}_${ch.functions.length + 1}`, 'Func'),
+        attribute: last?.attribute || 'NoFeature',
+        dmxFrom: nextFrom,
+        dmxTo: 255,
+        defaultVal: nextFrom,
+        physicalFrom: 0,
+        physicalTo: 1,
+        wheelId: last?.wheelId || '',
+        autoSplitWheel: false,
+        channelSets: [],
+      });
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-del-func]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [chId, fnId] = btn.getAttribute('data-del-func').split(':');
+      const ch = findCh(chId);
+      if (ch && ch.functions.length > 1) {
+        ch.functions = ch.functions.filter((f) => f.id !== fnId);
+        actions.onSoftChange();
+        actions.rerenderCurrentStep();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-attr]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-attr').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.attribute = el.value.trim();
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-name]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-name').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.name = el.value;
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-from]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-from').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.dmxFrom = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-def]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-def').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.defaultVal = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-pfrom]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-pfrom').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.physicalFrom = Number(el.value) || 0;
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-pto]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-pto').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.physicalTo = Number(el.value) || 0;
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-wheel]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const [chId, fnId] = sel.getAttribute('data-fn-wheel').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.wheelId = sel.value;
+        actions.onSoftChange();
+        actions.rerenderCurrentStep();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-autosplit]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const [chId, fnId] = chk.getAttribute('data-fn-autosplit').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.autoSplitWheel = chk.checked;
+        actions.onSoftChange();
+        actions.rerenderCurrentStep();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fill-slots]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [chId, fnId] = btn.getAttribute('data-fill-slots').split(':');
+      const ch = findCh(chId);
+      const fn = findFn(chId, fnId);
+      const wheel = (project.wheels || []).find((w) => w.id === fn?.wheelId);
+      if (!ch || !fn || !wheel || wheel.slots.length === 0) return;
+
+      const sortedFuncs = [...ch.functions].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      const fIdx = sortedFuncs.findIndex((f) => f.id === fn.id);
+      const startDmx = fn.dmxFrom ?? 0;
+      const endDmx = getFuncEndDmx(sortedFuncs, fIdx);
+      const span = Math.max(1, endDmx - startDmx + 1);
+      fn.channelSets = wheel.slots.map((s, idx) => ({
+        name: s.name,
+        dmxFrom: startDmx + Math.floor((idx * span) / wheel.slots.length),
+        wheelSlotIndex: idx + 1,
+      }));
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-cs-from]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId, csIdxStr] = el.getAttribute('data-cs-from').split(':');
+      const fn = findFn(chId, fnId);
+      const cs = fn?.channelSets?.[Number(csIdxStr)];
+      if (cs) {
+        cs.dmxFrom = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+        actions.onSoftChange();
+      }
+    });
+  });
+}
+
+function renderAttrSearchResults(container, project, activeMode, actions) {
+  const host = container.querySelector('#attrSearchResults');
+  if (!host) return;
+  const q = attrSearchQuery.trim();
+  if (!q) {
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+
+  const matches = searchAttributes(q, 25);
+  host.hidden = false;
+  if (matches.length === 0) {
+    host.innerHTML = '<div style="padding: 8px; color: var(--text-muted);">一致する属性が見つかりません</div>';
+    return;
+  }
+
+  host.innerHTML = matches
+    .map(
+      (m) => `
+      <div class="attr-search-item" data-pick-attr="${escapeXml(m.name)}">
+        <div>
+          <strong class="mono">${escapeXml(m.name)}</strong>
+          <span style="color: var(--text-muted); font-size: 11px; margin-left: 6px;">${escapeXml(m.feature)}</span>
+          <div style="font-size: 11px; color: var(--text-muted);">${escapeXml(m.definition)}</div>
+        </div>
+        <button type="button" class="btn btn-sm">+ 追加</button>
+      </div>
+    `,
+    )
+    .join('');
+
+  host.querySelectorAll('[data-pick-attr]').forEach((item) => {
+    item.addEventListener('click', () => {
+      const attrName = item.getAttribute('data-pick-attr');
+      const nextOffset = getNextFreeOffset(activeMode.channels);
+      const role = project.templateId === 'led_tape_pixel' ? 'root' : 'beam';
+      const resolvedAttr = pickNonDuplicateAttribute(activeMode.channels, role, attrName, actions.showToast);
+      activeMode.channels.push(createSimpleChannel(nextOffset, resolvedAttr, role, 1, 0, 0, 0, 1));
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+}
+
+/**
+ * 同じ部位(role)で同一 Attribute が重複しないように、番号付き属性(例: ColorMacro1 -> ColorMacro2)を自動繰り上げする
+ */
+function pickNonDuplicateAttribute(channels, role, baseAttr, showToast) {
+  if (baseAttr === 'NoFeature') return 'NoFeature';
+  const isUsed = (attr) =>
+    channels.some((c) => (c.geometryRole || 'beam') === role && (c.functions?.[0]?.attribute || '') === attr);
+
+  if (!isUsed(baseAttr)) return baseAttr;
+
+  const numMatch = /^(.*?)(\d+)(.*)$/.exec(baseAttr);
+  if (numMatch) {
+    const [, prefix, numStr, suffix] = numMatch;
+    let n = Number(numStr) + 1;
+    while (n <= 16) {
+      const candidate = `${prefix}${n}${suffix}`;
+      const meta = resolveAttributeMeta(candidate);
+      if (meta?.entry && !isUsed(candidate)) {
+        showToast(`同じ部位に ${baseAttr} が既にあるため ${candidate} を割り当てました`);
+        return candidate;
+      }
+      n += 1;
+    }
+  }
+
+  showToast(`注意: 同じ部位に既に ${baseAttr} があります（GDTFでは重複不可のため別属性か別部位に変更してください）`);
+  return baseAttr;
+}

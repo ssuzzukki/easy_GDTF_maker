@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>easy_GDTF_maker - 照明GDTF作成ツール</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+  <script defer src="./vendor/jszip/jszip.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <h1 class="app-title">easy_GDTF_maker</h1>
+      <span class="app-subtitle">GDTF 1.2 生成ツール</span>
+    </div>
+    <div class="header-actions">
+      <label class="inline-label">
+        サンプル読込:
+        <select id="samplePresetSelect" class="select-compact">
+          <option value="">-- 選択してください --</option>
+          <option value="sample_led_par_7ch">汎用 LED パーライト (7ch)</option>
+          <option value="sample_moving_spot_14ch">汎用 ムービングスポット (14ch)</option>
+        </select>
+      </label>
+      <button id="btnSaveJson" type="button" class="btn">プロジェクト保存(.json)</button>
+      <label class="btn btn-file">
+        読込(.json)
+        <input id="inputLoadJson" type="file" accept=".json,application/json" hidden />
+      </label>
+      <button id="btnResetProject" type="button" class="btn btn-danger">初期化</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 左ペイン：4ステップ入力 -->
+    <section class="left-pane">
+      <nav class="step-tabs" aria-label="作成ステップ">
+        <button type="button" class="step-tab active" data-step="1">1. 機材・基本情報</button>
+        <button type="button" class="step-tab" data-step="2">2. 3Dモデル・光</button>
+        <button type="button" class="step-tab" data-step="3">3. ホイール・DMX</button>
+        <button type="button" class="step-tab" data-step="4">4. 確認・書き出し</button>
+      </nav>
+      <div id="stepContent" class="step-content"></div>
+    </section>
+
+    <!-- 右ペイン：3Dプレビュー + チャンネル表/XMLプレビュー -->
+    <aside class="right-pane">
+      <div class="preview-panel">
+        <div class="panel-header">
+          <span class="panel-title">3Dプレビュー（中ドラッグ:回転 / Shift+中:移動 / ホイール:拡大）</span>
+          <div class="view-btn-group">
+            <button type="button" class="btn btn-sm" data-view-preset="front">正面</button>
+            <button type="button" class="btn btn-sm" data-view-preset="side">側面</button>
+            <button type="button" class="btn btn-sm" data-view-preset="top">上面</button>
+            <button type="button" class="btn btn-sm" data-view-preset="reset">戻す</button>
+            <span id="vertexBadge" class="badge">頂点数: 0</span>
+          </div>
+        </div>
+        <div id="previewCanvasHost" class="preview-canvas-host"></div>
+        <div id="previewControls" class="preview-controls">
+          <div class="control-inline">
+            <label>テスト発光色: <input id="testBeamColor" type="color" value="#ffffff" /></label>
+          </div>
+          <div id="movingTestControls" class="moving-test-controls">
+            <label class="slider-inline">
+              Pan: <input id="testPanSlider" type="range" min="-270" max="270" value="0" />
+              <span id="testPanValue" class="mono">0°</span>
+            </label>
+            <label class="slider-inline">
+              Tilt: <input id="testTiltSlider" type="range" min="-135" max="135" value="0" />
+              <span id="testTiltValue" class="mono">0°</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="inspector-panel">
+        <div class="inspector-tabs">
+          <button type="button" class="inspector-tab active" data-inspector="dmx">チャンネル早見表</button>
+          <button type="button" class="inspector-tab" data-inspector="xml">description.xml プレビュー</button>
+        </div>
+        <div id="inspectorBody" class="inspector-body"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toastBar" class="toast-bar" hidden></div>
+</body>
+</html>
