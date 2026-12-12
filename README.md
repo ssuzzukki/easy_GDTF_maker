@@ -1,62 +1,75 @@
 # easy_GDTF_maker
 
-ブラウザだけで **GDTF 1.2（DIN SPEC 15800）準拠の `.gdtf` ファイル** を直感的に作成できる静的 Web アプリです。
-GDTF 独自の XML 構文や CIE xyY 色座標を意識せず、**マニュアルの DMX チャンネル表と外形サイズ（mm）**、または手持ちの `.glb` モデルから `.gdtf` を生成できます。
+DIN SPEC 15800（GDTF 1.2）準拠の `.gdtf` ファイルをブラウザ上で生成する静的 Web アプリケーションです。
+
+* **Web アプリ**: https://ssuzzukki.github.io/easy_GDTF_maker/
 
 ---
 
-## ドキュメント一覧（用途に合わせてご覧ください）
+## 機能
 
-| ドキュメント | 内容 |
-|---|---|
-| **[使い方ガイド（docs/USAGE.md）](./docs/USAGE.md)** | 画面の見方、3Dプレビュー操作（Blender 風）、Step 1〜4 の全機能、トラブルシューティング |
-| **[実践チュートリアル（docs/TUTORIALS.md）](./docs/TUTORIALS.md)** | 汎用 LED パーライト / ムービングスポット / ピクセル制御 LED テープの具体的な作り方 |
-| **[要件定義書（REQUIREMENTS.md）](./REQUIREMENTS.md)** | プロジェクトの目的、機能仕様、GDTF 出力ルール、開発フェーズ |
-| **[アーキテクチャ解説（ARCHITECTURE.md）](./ARCHITECTURE.md)** | ファイル構成、データ構造、3D 座標系変換、将来の作り直し向け設計ガイド |
+### 1. 機材テンプレート
+* 固定ライト（パー / スポット等）: `Body → Beam`
+* ムービングヘッド: `Base → Yoke (Axis) → Head (Axis) → Beam`
+* LEDテープライト（単一ゾーン）: `Body → Beam`
+* LEDテープライト（ピクセル制御）: `Body` ＋ `Pixel` / `GeometryReference` による DMX オフセット自動展開
 
----
+### 2. 3D モデル・プレビュー（Three.js）
+* **テンプレート形状**: 全体寸法（幅 X・奥行 Y・高さ Z `[mm]`）の指定により全パーツおよび接続位置を同倍率でスケーリングし、`.glb` として書き出し
+* **カスタム `.glb` インポート**: 原点スナップ（上面 / 中央 / 底面）、XYZ オフセット `[mm]`、90°回転補正、目標サイズへの正規化に対応
+* **ビュー操作**: 中ドラッグで回転、`Shift` + 中ドラッグで平行移動、ホイールで拡大縮小（視点プリセット：正面 / 側面 / 上面 / 戻す）
+* **動作確認・出力**: テスト発光色、Pan / Tilt 試運転、3D ビューからの `thumbnail.png` キャプチャ
 
-## 主な機能
+### 3. ホイール（Color / Gobo）
+* **Color Wheel**: `#RRGGBB` 指定から CIE 1931 xyY へ自動変換（`Open` スロット対応）
+* **Gobo Wheel**: 任意画像の PNG（`256×256`〜`1024×1024`）変換格納。画像未設定スロットには連番付きの透過 PNG（`256×256`）を自動生成して `./wheels/` に同梱
 
-* **機材テンプレート（3系統・4パターン）**:
-  * 固定ライト（パー / スポット等）
-  * ムービングヘッド（`Base` → `Yoke` → `Head` → `Beam`）
-  * LEDテープライト（単一ゾーン / ピクセル制御 `GeometryReference` 自動展開）
-* **3Dモデル（`.glb`）対応 & Blender 風 3D プレビュー**:
-  * 基本 3D テンプレートの **全体 X/Y/Z サイズ（mm）** 指定による全パーツ同倍率スケーリング
-  * 自作 `.glb` インポート（原点スナップ・XYZ オフセット・90°回転補正対応）
-  * 中ドラッグ回転 / `Shift`+中ドラッグ移動 / ホイール拡大、ビーム角・発光色・Pan/Tilt 試運転、サムネイル撮影
-* **ホイール（Color Wheel / Gobo Wheel）**:
-  * Color Wheel：カラーコード（`#RRGGBB`）から CIE 1931 xyY へ自動変換
-  * Gobo Wheel：画像アップロード、または画像なし時に**番号入り透過 PNG（256×256）を自動生成**して同梱
-* **DMX チャンネル設定**:
-  * 機能パレットからの追加 ＋ 279種の GDTF 標準属性辞書検索
-  * 8bit / 16bit、1ch 内のレンジ分割、RGB 等追加時の `<Emitters>` 自動生成・紐づけ
-  * **未使用 / 予備 ch（`NoFeature`）** の確保、空き ch の一括埋め
-  * リアルタイムのチャンネル早見表 ＆ `description.xml` プレビュー
+### 4. DMX チャンネル設定・出力
+* 複数 DMX モードの作成・切替
+* 機能パレットおよび 279種の GDTF 標準属性辞書検索によるチャンネル追加
+* 8bit / 16bit（Coarse + Fine）、1チャンネル内の DMX レンジ（0〜255）分割、ホイールスロット均等自動割当 / 手動編集
+* RGB 等追加時の `<Emitters>` 自動生成・紐づけ、`<AttributeDefinitions>` 自動構築
+* 未使用 / 予備チャンネル（`NoFeature`）の確保および空きチャンネル一括埋め
+* チャンネル重複・レンジ逆転・512ch 超過・`Name` 制約のバリデーション
+* プロジェクトデータの `.json` エクスポート / インポート、`localStorage` 自動下書き保存
 
 ---
 
-## 起動方法（ローカル確認）
+## 基本的な使い方
 
-本ツールは ES Modules（`<script type="module">`）を使用しているため、`index.html` をダブルクリックして直接開く（`file://`）とブラウザのセキュリティ制限（CORS）により動作しません。
-以下のいずれかの簡易 HTTP サーバー経由で開いてください。
+1. **Step 1（機材・基本情報）**: テンプレートを選択し、メーカー名・機種名・外形寸法 `[mm]`・重量・消費電力を入力します。
+2. **Step 2（3Dモデル・光）**: 3D 形状（基本テンプレートまたは `.glb` インポート）と `Beam` パラメータ（`LampType`, `BeamType`, `BeamAngle` 等）を設定します。
+3. **Step 3（ホイール・DMX）**: 必要に応じて Color / Gobo ホイールを作成し、DMX モードごとにチャンネル（8bit/16bit、レンジ分割、ホイール連動、`NoFeature` 等）を割り当てます。
+4. **Step 4（確認・書き出し）**: バリデーション結果を確認し、必要に応じてサムネイルを撮影して `.gdtf` をダウンロードします。
 
-### Python を使う場合
+詳細な操作手順は [使い方ガイド（docs/USAGE.md）](./docs/USAGE.md)、実機マニュアル想定の作成例は [実践チュートリアル（docs/TUTORIALS.md）](./docs/TUTORIALS.md) を参照してください。
+
+---
+
+## ローカル実行
+
+ES Modules を使用しているため、`file://` プロトコルでは動作しません。簡易 HTTP サーバー経由で起動してください。
+
 ```bash
+git clone https://github.com/ssuzzukki/easy_GDTF_maker.git
 cd easy_GDTF_maker
 python -m http.server 8000
 ```
-ブラウザで `http://localhost:8000` にアクセスします（終了時はターミナルで `Ctrl + C`）。
 
-### VS Code を使う場合
-拡張機能「Live Server」をインストールし、`index.html` を右クリック → `Open with Live Server` で開きます。
+起動後、`http://localhost:8000` をブラウザで開きます。
 
 ---
 
-## GitHub Pages での公開方法
+## 構成・仕様ドキュメント
 
-ビルド処理は不要なため、GitHub リポジトリの **Settings → Pages** から以下を設定するだけで公開できます。
+| ファイル | 内容 |
+|---|---|
+| [docs/USAGE.md](./docs/USAGE.md) | 画面構成、3D 操作、Step 1〜4 の詳細説明、トラブルシューティング |
+| [docs/TUTORIALS.md](./docs/TUTORIALS.md) | 固定 LED パー / ムービングスポット / ピクセル LED テープの作成例 |
+| [REQUIREMENTS.md](./REQUIREMENTS.md) | 要件定義書 |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | モジュール構成、データフロー、3D 座標系ルール |
 
-* **Source**: `Deploy from a branch`
-* **Branch**: `main` / `/ (root)`
+### 技術スタック
+* HTML / CSS / JavaScript（ES Modules、ビルド工程なし）
+* `vendor/three/`: Three.js r170（`OrbitControls`, `GLTFLoader`, `GLTFExporter`）
+* `vendor/jszip/`: JSZip 3.10.1
