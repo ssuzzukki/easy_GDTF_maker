@@ -6,13 +6,14 @@
 import { validateProject } from '../gdtf/validator.js';
 import { buildGdtfPackage, triggerBrowserDownload } from '../gdtf/exporter.js';
 import { convertImageFileToGoboPng } from '../gdtf/goboGenerator.js';
-import { escapeXml, sanitizeGdtfName } from '../gdtf/sanitize.js';
+import { escapeXml, sanitizeGdtfName, sanitizeImageDataUrl } from '../gdtf/sanitize.js';
 
 export function renderStep4(container, project, actions, totalVertexCount = 0) {
   const result = validateProject(project, totalVertexCount);
   const safeMfg = sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic').replace(/\s+/g, '_');
   const safeName = sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture').replace(/\s+/g, '_');
   const expectedFileName = `${safeMfg}@${safeName}.gdtf`;
+  const safeThumbUrl = sanitizeImageDataUrl(project.thumbnailDataUrl);
 
   container.innerHTML = `
     <div class="section-box">
@@ -33,8 +34,8 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
       <p class="hint-text">右側の 3D プレビューを好きな角度に回してから「3Dビューから撮影」を押すと自動生成できます。</p>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
         ${
-          project.thumbnailDataUrl
-            ? `<img class="thumb-preview" src="${project.thumbnailDataUrl}" alt="thumbnail" />`
+          safeThumbUrl
+            ? `<img class="thumb-preview" src="${escapeXml(safeThumbUrl)}" alt="thumbnail" />`
             : `<div class="thumb-preview" style="display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 11px;">未設定</div>`
         }
         <div style="display: flex; flex-direction: column; gap: 6px;">

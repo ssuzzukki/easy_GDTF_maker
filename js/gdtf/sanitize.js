@@ -127,20 +127,43 @@ export function formatGdtfMatrix(tx = 0, ty = 0, tz = 0, rot3x3 = null) {
 }
 
 /**
- * 8bit(0〜255) の DMX 値を GDTF DMXValue 文字列（"値/1" または "値/2"）へ変換する
- * resolution=2 (16bit) の場合、0〜255 の指定値を 0〜65535 へバイトミラーリング換算する
+ * DataURL が安全な画像データ形式か検証し、不正な値は空文字にする（DOM XSS 対策）
  */
-export function formatDmxValue(dmx8bit, byteCount = 1) {
-  const clamped = Math.max(0, Math.min(255, Math.round(Number(dmx8bit) || 0)));
-  if (byteCount <= 1) {
-    return `${clamped}/1`;
-  }
+export function sanitizeImageDataUrl(url) {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) ? trimmed : '';
+}
+
+/**
+ * 8bit値 (0〜255) を 16bit値 (0〜65535) へ変換する
+ */
+export function convertDmx8To16(val8) {
+  const clamped = Math.max(0, Math.min(255, Math.round(Number(val8) || 0)));
+  if (clamped === 128) return 32768;
+  return Math.round((clamped / 255) * 65535);
+}
+
+/**
+ * 16bit値 (0〜65535) を 8bit値 (0〜255) へ変換する
+ */
+export function convertDmx16To8(val16) {
+  const clamped = Math.max(0, Math.min(65535, Math.round(Number(val16) || 0)));
+  if (clamped === 32768) return 128;
+  return Math.round((clamped / 65535) * 255);
+}
+
+/**
+ * DMX 値を GDTF DMXValue 文字列（"値/1" または "値/2"）へ変換する
+ * resolution=2 (16bit) の場合は 0〜65535 をそのまま N/2 形式で出力する
+ */
+export function formatDmxValue(dmxValue, byteCount = 1) {
   if (byteCount === 2) {
-    // 8bit 代表値を 16bit レンジへ変換（128 -> 32768、255 -> 65535）
-    const val16 = clamped === 128 ? 32768 : Math.round((clamped / 255) * 65535);
-    return `${val16}/2`;
+    const clamped16 = Math.max(0, Math.min(65535, Math.round(Number(dmxValue) || 0)));
+    return `${clamped16}/2`;
   }
-  return `${clamped}/1`;
+  const clamped8 = Math.max(0, Math.min(255, Math.round(Number(dmxValue) || 0)));
+  return `${clamped8}/1`;
 }
 
 /**

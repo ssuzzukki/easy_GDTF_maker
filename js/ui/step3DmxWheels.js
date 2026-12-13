@@ -7,10 +7,29 @@ import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
 import { createSimpleChannel, createWheelChannel } from '../state/projectState.js';
 import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
 import { convertImageFileToGoboPng, generateNumberedGoboDataUrl } from '../gdtf/goboGenerator.js';
-import { escapeXml, sanitizeGdtfName } from '../gdtf/sanitize.js';
+import {
+  convertDmx16To8,
+  convertDmx8To16,
+  escapeXml,
+  sanitizeGdtfName,
+  sanitizeImageDataUrl,
+} from '../gdtf/sanitize.js';
 
 let activeModeIndex = 0;
 let attrSearchQuery = '';
+
+export function getActiveModeIndex() {
+  return activeModeIndex;
+}
+
+export function setActiveModeIndex(idx) {
+  activeModeIndex = Math.max(0, Number(idx) || 0);
+}
+
+export function resetStep3UiState() {
+  activeModeIndex = 0;
+  attrSearchQuery = '';
+}
 
 export function renderStep3(container, project, actions) {
   if (!project.dmxModes || project.dmxModes.length === 0) {
@@ -126,8 +145,9 @@ function renderWheelsHtml(wheels) {
       const slotsHtml = (w.slots || [])
         .map((slot, sIdx) => {
           if (!slot.isOpen && w.type === 'gobo') goboNum += 1;
-          const previewSrc =
+          const rawPreviewSrc =
             w.type === 'gobo' && !slot.isOpen ? slot.imageDataUrl || generateNumberedGoboDataUrl(String(goboNum)) : '';
+          const previewSrc = sanitizeImageDataUrl(rawPreviewSrc);
 
           return `
             <div class="wheel-slot-row">
@@ -144,7 +164,7 @@ function renderWheelsHtml(wheels) {
                   : slot.isOpen
                     ? '<span class="hint-text">Open (素通し)</span>'
                     : `<div style="display: flex; align-items: center; gap: 6px;">
-                        <img class="gobo-thumb" src="${previewSrc}" alt="gobo" />
+                        <img class="gobo-thumb" src="${escapeXml(previewSrc)}" alt="gobo" />
                         <label class="btn btn-sm">
                           画像
                           <input type="file" accept="image/*" data-gobo-img="${wIdx}:${sIdx}" hidden />
@@ -223,19 +243,22 @@ function renderChannelsHtml(channels, wheels, isMoving) {
   const sorted = [...channels].sort((a, b) => (a.offset || 0) - (b.offset || 0));
   return sorted
     .map((ch) => {
-      const chEnd = ch.resolution === 2 ? `${ch.offset},${ch.offset + 1}` : `${ch.offset}`;
-      const isReserved = ch.functions?.length === 1 && ch.functions[0].attribute === 'NoFeature';
+      const res = ch.resolution === 2 ? 2 : 1;
+      const maxDmx = res === 2 ? 65535 : 255;
+      const chEnd = res === 2 ? `${ch.offset},${ch.offset + 1}` : `${ch.offset}`;
+      const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      const isReserved = sortedFuncs.length === 1 && sortedFuncs[0].attribute === 'NoFeature';
       return `
-        <div class="dmx-channel-card">
+        <div class="dmx-channel-card" data-ch-card="${ch.id}">
           <div class="dmx-channel-head">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <strong class="mono">CH ${chEnd}</strong>
+              <strong class="mono ch-title-label">CH ${chEnd}</strong>
               <label class="inline-label">開始ch:
                 <input type="number" min="1" max="512" data-ch-offset="${ch.id}" value="${ch.offset}" style="width: 58px;" />
               </label>
               <select data-ch-res="${ch.id}" class="select-compact">
-                <option value="1" ${ch.resolution !== 2 ? 'selected' : ''}>8 bit (1ch)</option>
-                <option value="2" ${ch.resolution === 2 ? 'selected' : ''}>16 bit (2ch)</option>
+                <option value="1" ${res !== 2 ? 'selected' : ''}>8 bit (1ch)</option>
+                <option value="2" ${res === 2 ? 'selected' : ''}>16 bit (2ch)</option>
               </select>
               ${
                 isReserved
@@ -253,8 +276,8 @@ function renderChannelsHtml(channels, wheels, isMoving) {
                       : ''
                   }
                 </select>
-                <label class="inline-label">Highlight:
-                  <input type="number" min="0" max="255" data-ch-hl="${ch.id}" value="${ch.highlightVal ?? 0}" style="width: 56px;" />
+                <label class="inline-label" title="0〜${maxDmx}">Highlight:
+                  <input type="number" min="0" max="${maxDmx}" data-ch-hl="${ch.id}" value="${ch.highlightVal ?? 0}" style="width: ${res === 2 ? 70 : 56}px;" />
                 </label>
               `
               }
@@ -276,7 +299,7 @@ function renderChannelsHtml(channels, wheels, isMoving) {
             ${
               isReserved
                 ? '<span class="hint-text" style="margin: 0;">機能を書き込まずにチャンネル番号のみ確保しています（GDTF出力時は NoFeature として扱われます）。</span>'
-                : (ch.functions || []).map((fn, fIdx) => renderFunctionRow(ch, fn, fIdx, wheels)).join('')
+                : sortedFuncs.map((fn, fIdx) => renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels)).join('')
             }
           </div>
         </div>
@@ -285,7 +308,8 @@ function renderChannelsHtml(channels, wheels, isMoving) {
     .join('');
 }
 
-function renderFunctionRow(ch, fn, fIdx, wheels) {
+function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels) {
+  const maxDmx = ch.resolution === 2 ? 65535 : 255;
   const isWheelAttr = /Color\d|Gobo\d|Prism\d/i.test(fn.attribute || '') || Boolean(fn.wheelId);
   const linkedWheel = wheels.find((w) => w.id === fn.wheelId);
 
@@ -302,11 +326,11 @@ function renderFunctionRow(ch, fn, fIdx, wheels) {
         </label>
         <label class="field">
           <span class="field-label">DMX開始</span>
-          <input type="number" min="0" max="255" data-fn-from="${ch.id}:${fn.id}" value="${fn.dmxFrom ?? 0}" ${fIdx === 0 ? 'readonly title="先頭機能は常に0から開始します"' : ''} />
+          <input type="number" min="0" max="${maxDmx}" data-fn-from="${ch.id}:${fn.id}" value="${fn.dmxFrom ?? 0}" ${fIdx === 0 ? 'readonly title="先頭機能は常に0から開始します"' : ''} />
         </label>
         <label class="field">
           <span class="field-label">Default</span>
-          <input type="number" min="0" max="255" data-fn-def="${ch.id}:${fn.id}" value="${fn.defaultVal ?? 0}" />
+          <input type="number" min="0" max="${maxDmx}" data-fn-def="${ch.id}:${fn.id}" value="${fn.defaultVal ?? 0}" />
         </label>
         <label class="field">
           <span class="field-label">物理最小</span>
@@ -318,12 +342,12 @@ function renderFunctionRow(ch, fn, fIdx, wheels) {
         </label>
         <div class="field">
           <span class="field-label">範囲目安</span>
-          <span class="mono" style="padding: 5px 0; font-size: 11px; color: var(--text-muted);">
-            ${getFuncEndDmx(ch.functions, fIdx)} まで
+          <span class="mono func-end-label" data-fn-end="${ch.id}:${fn.id}" style="padding: 5px 0; font-size: 11px; color: var(--text-muted);">
+            ${getFuncEndDmx(sortedFuncs, fIdx, maxDmx)} まで
           </span>
         </div>
         ${
-          ch.functions.length > 1
+          sortedFuncs.length > 1
             ? `<button type="button" class="btn btn-sm btn-danger" data-del-func="${ch.id}:${fn.id}">×</button>`
             : '<span></span>'
         }
@@ -359,7 +383,7 @@ function renderFunctionRow(ch, fn, fIdx, wheels) {
               : ''
           }
         </div>
-        ${linkedWheel && !fn.autoSplitWheel ? renderManualSlotSets(ch.id, fn, linkedWheel) : ''}
+        ${linkedWheel && !fn.autoSplitWheel ? renderManualSlotSets(ch.id, fn, linkedWheel, maxDmx) : ''}
       `
           : ''
       }
@@ -367,7 +391,7 @@ function renderFunctionRow(ch, fn, fIdx, wheels) {
   `;
 }
 
-function renderManualSlotSets(chId, fn, wheel) {
+function renderManualSlotSets(chId, fn, wheel, maxDmx = 255) {
   const sets = fn.channelSets || [];
   if (sets.length === 0) {
     return '<p class="hint-text" style="margin-top: 4px;">「スロット表を生成/再計算」を押すと、ホイール各スロットの DMX 開始値を編集できます。</p>';
@@ -380,7 +404,7 @@ function renderManualSlotSets(chId, fn, wheel) {
           return `
           <label class="inline-label" style="background: var(--input-bg); padding: 3px 6px; border: 1px solid var(--border); justify-content: space-between;">
             <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${idx + 1}. ${escapeXml(slotName)}</span>
-            <input type="number" min="0" max="255" data-cs-from="${chId}:${fn.id}:${idx}" value="${cs.dmxFrom}" style="width: 52px;" />
+            <input type="number" min="0" max="${maxDmx}" data-cs-from="${chId}:${fn.id}:${idx}" value="${cs.dmxFrom}" style="width: 58px;" />
           </label>
         `;
         })
@@ -389,10 +413,10 @@ function renderManualSlotSets(chId, fn, wheel) {
   `;
 }
 
-function getFuncEndDmx(funcs, idx) {
+function getFuncEndDmx(funcs, idx, maxDmx = 255) {
   const sorted = [...funcs].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-  if (idx + 1 >= sorted.length) return 255;
-  return Math.max(0, (sorted[idx + 1].dmxFrom ?? 255) - 1);
+  if (idx + 1 >= sorted.length) return maxDmx;
+  return Math.max(0, (sorted[idx + 1].dmxFrom ?? maxDmx) - 1);
 }
 
 function getNextFreeOffset(channels) {
@@ -557,12 +581,14 @@ function bindDmxEvents(container, project, activeMode, actions) {
     });
     activeModeIndex = project.dmxModes.length - 1;
     actions.onSoftChange();
+    actions.onModeSelectionChanged?.();
     actions.rerenderCurrentStep();
   });
 
   container.querySelectorAll('[data-select-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeModeIndex = Number(btn.getAttribute('data-select-mode'));
+      actions.onModeSelectionChanged?.();
       actions.rerenderCurrentStep();
     });
   });
@@ -577,6 +603,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
     project.dmxModes.splice(activeModeIndex, 1);
     activeModeIndex = Math.max(0, activeModeIndex - 1);
     actions.onSoftChange();
+    actions.onModeSelectionChanged?.();
     actions.rerenderCurrentStep();
   });
 
@@ -626,6 +653,11 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const ch = findCh(el.getAttribute('data-ch-offset'));
       if (ch) {
         ch.offset = Math.max(1, Math.min(512, Math.round(Number(el.value) || 1)));
+        const card = el.closest('[data-ch-card]');
+        const titleEl = card?.querySelector('.ch-title-label');
+        if (titleEl) {
+          titleEl.textContent = ch.resolution === 2 ? `CH ${ch.offset},${ch.offset + 1}` : `CH ${ch.offset}`;
+        }
         actions.onSoftChange();
       }
     });
@@ -635,7 +667,22 @@ function bindDmxEvents(container, project, activeMode, actions) {
     sel.addEventListener('change', () => {
       const ch = findCh(sel.getAttribute('data-ch-res'));
       if (ch) {
-        ch.resolution = Number(sel.value) === 2 ? 2 : 1;
+        const prevRes = ch.resolution === 2 ? 2 : 1;
+        const nextRes = Number(sel.value) === 2 ? 2 : 1;
+        if (prevRes !== nextRes) {
+          const conv = nextRes === 2 ? convertDmx8To16 : convertDmx16To8;
+          ch.resolution = nextRes;
+          ch.highlightVal = conv(ch.highlightVal ?? 0);
+          for (const fn of ch.functions || []) {
+            fn.dmxFrom = conv(fn.dmxFrom ?? 0);
+            fn.dmxTo = nextRes === 2 ? 65535 : 255;
+            fn.defaultVal = conv(fn.defaultVal ?? 0);
+            for (const cs of fn.channelSets || []) {
+              cs.dmxFrom = conv(cs.dmxFrom ?? 0);
+              if (cs.dmxTo != null) cs.dmxTo = conv(cs.dmxTo);
+            }
+          }
+        }
         actions.onSoftChange();
         actions.rerenderCurrentStep();
       }
@@ -656,7 +703,8 @@ function bindDmxEvents(container, project, activeMode, actions) {
     el.addEventListener('input', () => {
       const ch = findCh(el.getAttribute('data-ch-hl'));
       if (ch) {
-        ch.highlightVal = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+        const maxDmx = ch.resolution === 2 ? 65535 : 255;
+        ch.highlightVal = Math.max(0, Math.min(maxDmx, Math.round(Number(el.value) || 0)));
         actions.onSoftChange();
       }
     });
@@ -694,6 +742,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const [chId, action] = btn.getAttribute('data-toggle-reserved').split(':');
       const ch = findCh(chId);
       if (!ch) return;
+      const maxDmx = ch.resolution === 2 ? 65535 : 255;
       if (action === 'reserve') {
         ch.geometryRole = 'root';
         ch.highlightVal = 0;
@@ -704,7 +753,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
             name: 'NoFeature',
             attribute: 'NoFeature',
             dmxFrom: 0,
-            dmxTo: 255,
+            dmxTo: maxDmx,
             defaultVal: 0,
             physicalFrom: 0,
             physicalTo: 1,
@@ -719,7 +768,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
             name: 'Control1',
             attribute: 'Control1',
             dmxFrom: 0,
-            dmxTo: 255,
+            dmxTo: maxDmx,
             defaultVal: 0,
             physicalFrom: 0,
             physicalTo: 1,
@@ -746,14 +795,17 @@ function bindDmxEvents(container, project, activeMode, actions) {
     btn.addEventListener('click', () => {
       const ch = findCh(btn.getAttribute('data-add-func'));
       if (!ch) return;
-      const last = ch.functions[ch.functions.length - 1];
-      const nextFrom = Math.min(255, (last?.dmxFrom ?? 0) + 32);
+      const maxDmx = ch.resolution === 2 ? 65535 : 255;
+      const step = ch.resolution === 2 ? 8192 : 32;
+      const sorted = [...ch.functions].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      const last = sorted[sorted.length - 1];
+      const nextFrom = Math.min(maxDmx, (last?.dmxFrom ?? 0) + step);
       ch.functions.push({
         id: `cf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
         name: sanitizeGdtfName(`${last?.attribute || 'Func'}_${ch.functions.length + 1}`, 'Func'),
         attribute: last?.attribute || 'NoFeature',
         dmxFrom: nextFrom,
-        dmxTo: 255,
+        dmxTo: maxDmx,
         defaultVal: nextFrom,
         physicalFrom: 0,
         physicalTo: 1,
@@ -803,10 +855,25 @@ function bindDmxEvents(container, project, activeMode, actions) {
   container.querySelectorAll('[data-fn-from]').forEach((el) => {
     el.addEventListener('input', () => {
       const [chId, fnId] = el.getAttribute('data-fn-from').split(':');
+      const ch = findCh(chId);
       const fn = findFn(chId, fnId);
-      if (fn) {
-        fn.dmxFrom = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+      if (ch && fn) {
+        const maxDmx = ch.resolution === 2 ? 65535 : 255;
+        fn.dmxFrom = Math.max(0, Math.min(maxDmx, Math.round(Number(el.value) || 0)));
+        const sorted = [...ch.functions].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+        sorted.forEach((item, sIdx) => {
+          const endEl = container.querySelector(`[data-fn-end="${ch.id}:${item.id}"]`);
+          if (endEl) endEl.textContent = `${getFuncEndDmx(sorted, sIdx, maxDmx)} まで`;
+        });
         actions.onSoftChange();
+      }
+    });
+    el.addEventListener('change', () => {
+      const [chId] = el.getAttribute('data-fn-from').split(':');
+      const ch = findCh(chId);
+      if (ch) {
+        ch.functions.sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+        actions.rerenderCurrentStep();
       }
     });
   });
@@ -814,9 +881,11 @@ function bindDmxEvents(container, project, activeMode, actions) {
   container.querySelectorAll('[data-fn-def]').forEach((el) => {
     el.addEventListener('input', () => {
       const [chId, fnId] = el.getAttribute('data-fn-def').split(':');
+      const ch = findCh(chId);
       const fn = findFn(chId, fnId);
-      if (fn) {
-        fn.defaultVal = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+      if (ch && fn) {
+        const maxDmx = ch.resolution === 2 ? 65535 : 255;
+        fn.defaultVal = Math.max(0, Math.min(maxDmx, Math.round(Number(el.value) || 0)));
         actions.onSoftChange();
       }
     });
@@ -876,10 +945,11 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const wheel = (project.wheels || []).find((w) => w.id === fn?.wheelId);
       if (!ch || !fn || !wheel || wheel.slots.length === 0) return;
 
+      const maxDmx = ch.resolution === 2 ? 65535 : 255;
       const sortedFuncs = [...ch.functions].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const fIdx = sortedFuncs.findIndex((f) => f.id === fn.id);
       const startDmx = fn.dmxFrom ?? 0;
-      const endDmx = getFuncEndDmx(sortedFuncs, fIdx);
+      const endDmx = getFuncEndDmx(sortedFuncs, fIdx, maxDmx);
       const span = Math.max(1, endDmx - startDmx + 1);
       fn.channelSets = wheel.slots.map((s, idx) => ({
         name: s.name,
@@ -894,10 +964,12 @@ function bindDmxEvents(container, project, activeMode, actions) {
   container.querySelectorAll('[data-cs-from]').forEach((el) => {
     el.addEventListener('input', () => {
       const [chId, fnId, csIdxStr] = el.getAttribute('data-cs-from').split(':');
+      const ch = findCh(chId);
       const fn = findFn(chId, fnId);
       const cs = fn?.channelSets?.[Number(csIdxStr)];
-      if (cs) {
-        cs.dmxFrom = Math.max(0, Math.min(255, Math.round(Number(el.value) || 0)));
+      if (ch && cs) {
+        const maxDmx = ch.resolution === 2 ? 65535 : 255;
+        cs.dmxFrom = Math.max(0, Math.min(maxDmx, Math.round(Number(el.value) || 0)));
         actions.onSoftChange();
       }
     });

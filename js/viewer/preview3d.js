@@ -72,6 +72,7 @@ export class FixturePreview3D {
     this.headGroup = null;
     this.beamMaterials = [];
     this.currentBuildId = 0;
+    this.hasInitializedTarget = false;
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(containerEl);
@@ -96,9 +97,12 @@ export class FixturePreview3D {
 
   /**
    * 現在のプロジェクト状態から 3D メッシュとビームを再構築する
+   * @param {object} project
+   * @param {{ resetTarget?: boolean }} [options]
    * @returns {Promise<number>} 合計頂点数
    */
-  async updateFromProject(project) {
+  async updateFromProject(project, options = {}) {
+    const { resetTarget = false } = options;
     const buildId = ++this.currentBuildId;
     const layout = computeFixtureLayout(project);
 
@@ -179,12 +183,15 @@ export class FixturePreview3D {
 
     this.applyTestTransforms(project.previewTest);
 
-    // ターゲット中心を機材の高さ半分に自動調整（初回やサイズ極変時）
-    const box = new THREE.Box3().setFromObject(this.fixtureGroup);
-    if (!box.isEmpty()) {
-      const center = new THREE.Vector3();
-      box.getCenter(center);
-      this.controls.target.copy(center);
+    // 初回または明示リセット時のみターゲット中心を機材の高さ半分に自動調整（編集中は視点を保持）
+    if (resetTarget || !this.hasInitializedTarget) {
+      const box = new THREE.Box3().setFromObject(this.fixtureGroup);
+      if (!box.isEmpty()) {
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        this.controls.target.copy(center);
+        this.hasInitializedTarget = true;
+      }
     }
 
     return totalVertices;
@@ -280,7 +287,12 @@ export class FixturePreview3D {
     } else if (preset === 'top') {
       this.camera.position.set(target.x, target.y + dist, target.z + 0.001);
     } else {
-      // reset
+      // reset: 機材の中心にターゲットも戻す
+      const box = new THREE.Box3().setFromObject(this.fixtureGroup);
+      if (!box.isEmpty()) {
+        box.getCenter(target);
+        this.controls.target.copy(target);
+      }
       this.camera.position.set(target.x + dist * 0.55, target.y + dist * 0.2, target.z + dist * 0.8);
     }
     this.camera.lookAt(target);

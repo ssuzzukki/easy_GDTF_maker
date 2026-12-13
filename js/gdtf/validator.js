@@ -24,10 +24,17 @@ export function validateProject(project, totalVertexCount = 0) {
     );
   }
 
-  // 2. 寸法チェック
+  // 2. 寸法・ビームチェック
   const dims = project.dimensionsMm || {};
   if ((dims.x || 0) <= 0 || (dims.y || 0) <= 0 || (dims.z || 0) <= 0) {
     errors.push('全体サイズ（X / Y / Z mm）は 1mm 以上の値を入力してください。');
+  }
+  const beamAngle = Number(project.beam?.beamAngle ?? 15);
+  const fieldAngle = Number(project.beam?.fieldAngle ?? 25);
+  if (fieldAngle < beamAngle) {
+    warnings.push(
+      `FieldAngle (${fieldAngle}°) が BeamAngle (${beamAngle}°) より小さいため、書き出し時は BeamAngle と同じ ${beamAngle}° に自動補正されます。`,
+    );
   }
 
   // 3. 3Dモデルの頂点数警告（GDTF 1.2 推奨上限 1,200 頂点）
@@ -45,6 +52,14 @@ export function validateProject(project, totalVertexCount = 0) {
     }
     if (hasInvalidGdtfNameChars(w.name)) {
       warnings.push(`ホイール名「${w.name}」の日本語・禁止記号は書き出し時に英数字へ自動変換されます。`);
+    }
+    const invalidSlots = (w.slots || [])
+      .map((s) => s.name)
+      .filter((name) => name && hasInvalidGdtfNameChars(name));
+    if (invalidSlots.length > 0) {
+      warnings.push(
+        `ホイール「${w.name}」のスロット名（${invalidSlots.slice(0, 3).join(', ')}${invalidSlots.length > 3 ? ' 他' : ''}）に含まれる日本語・禁止記号は書き出し時に英数字へ変換されます。`,
+      );
     }
   }
 
@@ -80,7 +95,8 @@ export function validateProject(project, totalVertexCount = 0) {
         if (addr > maxCh) maxCh = addr;
       }
 
-      // レンジの重複・隙間・Geometry×Attribute 重複チェック
+      // レンジの重複・隙間・Geometry×Attribute 重複・Name制約チェック
+      const maxDmx = bytes === 2 ? 65535 : 255;
       const funcs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       if (funcs.length === 0) {
         errors.push(`モード「${mode.name}」の CH${start} に機能が設定されていません。`);
@@ -111,11 +127,28 @@ export function validateProject(project, totalVertexCount = 0) {
         }
         for (let i = 0; i < funcs.length; i += 1) {
           const fn = funcs[i];
-          if (i > 0 && (fn.dmxFrom ?? 0) <= (funcs[i - 1].dmxFrom ?? 0)) {
+          const dmxFromVal = fn.dmxFrom ?? 0;
+          if (dmxFromVal < 0 || dmxFromVal > maxDmx) {
+            errors.push(`モード「${mode.name}」CH${start} 内の DMX 開始値 (${dmxFromVal}) が 0〜${maxDmx} の範囲外です。`);
+          }
+          if (i > 0 && dmxFromVal <= (funcs[i - 1].dmxFrom ?? 0)) {
             errors.push(`モード「${mode.name}」CH${start} 内の機能 DMX 開始値が重複・逆転しています。`);
           }
           if (fn.wheelId && !wheelIds.has(fn.wheelId)) {
             errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
+          }
+          if (fn.name && hasInvalidGdtfNameChars(fn.name)) {
+            warnings.push(
+              `モード「${mode.name}」CH${start} の機能名「${fn.name}」に含まれる日本語・禁止記号は書き出し時に英数字へ変換されます。`,
+            );
+          }
+          const invalidCs = (fn.channelSets || [])
+            .map((cs) => cs.name)
+            .filter((name) => name && hasInvalidGdtfNameChars(name));
+          if (invalidCs.length > 0) {
+            warnings.push(
+              `モード「${mode.name}」CH${start} のスロット名（${invalidCs.slice(0, 3).join(', ')}）に含まれる日本語・禁止記号は書き出し時に変換されます。`,
+            );
           }
         }
       }

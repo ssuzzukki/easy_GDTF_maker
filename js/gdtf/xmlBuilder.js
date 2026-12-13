@@ -27,37 +27,36 @@ export function buildGdtfDescriptionXml(project) {
   const usedModelNames = new Set();
   const usedGeomNames = new Set();
 
-  // 1. モデル名の確定
+  // 1. モデル名の確定（.glb 同梱時は組込プリミティブ上書きを防ぐため Undefined を指定）
   const modelEntries = [];
   if (layout.isMoving) {
     modelEntries.push({
       key: 'base',
       name: makeUniqueName('Base', usedModelNames),
       file: 'base',
-      primitiveType: 'Base1_1',
+      primitiveType: 'Undefined',
       sizeM: layout.parts.base.sizeM,
     });
     modelEntries.push({
       key: 'yoke',
       name: makeUniqueName('Yoke', usedModelNames),
       file: 'yoke',
-      primitiveType: 'Yoke',
+      primitiveType: 'Undefined',
       sizeM: layout.parts.yoke.sizeM,
     });
     modelEntries.push({
       key: 'head',
       name: makeUniqueName('Head', usedModelNames),
       file: 'head',
-      primitiveType: 'Head',
+      primitiveType: 'Undefined',
       sizeM: layout.parts.head.sizeM,
     });
   } else {
-    const prim = project.templateId === 'static_par' ? 'Conventional1_1' : 'Cube';
     modelEntries.push({
       key: 'body',
       name: makeUniqueName('Body', usedModelNames),
       file: 'body',
-      primitiveType: prim,
+      primitiveType: 'Undefined',
       sizeM: layout.parts.body.sizeM,
     });
   }
@@ -70,7 +69,7 @@ export function buildGdtfDescriptionXml(project) {
       key: 'pixel',
       name: makeUniqueName('Pixel', usedModelNames),
       file: 'pixel',
-      primitiveType: 'Cube',
+      primitiveType: 'Undefined',
       sizeM: { x: pixelW, y: pixelW, z: Math.max(0.002, layout.parts.body.sizeM.z * 0.25) },
     });
   }
@@ -86,7 +85,30 @@ export function buildGdtfDescriptionXml(project) {
         : makeUniqueName('Beam', usedGeomNames),
   };
 
-  const resolveGeomName = (role) => {
+  // LEDテープ(ピクセル)時はモードごとの共通 ch 数に応じてルート Geometry を分離できるようにマップ化
+  const pixelRootGroups = []; // [{ commonChCount, rootGeomName }]
+  const modeRootGeomMap = new Map(); // mode -> rootGeomName
+  if (project.templateId === 'led_tape_pixel') {
+    const groupByCount = new Map();
+    for (const mode of project.dmxModes || []) {
+      const commonChCount = countModeChannels(mode.channels || []);
+      let rootGeomName = groupByCount.get(commonChCount);
+      if (!rootGeomName) {
+        rootGeomName =
+          pixelRootGroups.length === 0
+            ? geomNames.root
+            : makeUniqueName(`${geomNames.root}_${commonChCount}ch`, usedGeomNames);
+        groupByCount.set(commonChCount, rootGeomName);
+        pixelRootGroups.push({ commonChCount, rootGeomName });
+      }
+      modeRootGeomMap.set(mode, rootGeomName);
+    }
+  }
+
+  const resolveGeomName = (role, mode = null) => {
+    if (project.templateId === 'led_tape_pixel') {
+      return (mode && modeRootGeomMap.get(mode)) || geomNames.root;
+    }
     if (role === 'yoke' && geomNames.yoke) return geomNames.yoke;
     if (role === 'head' && geomNames.head) return geomNames.head;
     if (role === 'beam') return geomNames.beam;
@@ -151,15 +173,47 @@ export function buildGdtfDescriptionXml(project) {
     });
   }
 
-  // 4. 使用されている全属性と標準 Emitter の収集
+  // 4. チャンネルごとの実属性決定（同一部位の複数 NoFeature を一意化）＋ 使用全属性・Emitter 収集
   const usedAttributes = [];
   const emitterMap = new Map(); // emitterName -> { name, color, dominantWaveLength }
+  const resolvedPrimaryAttrMap = new Map(); // ch -> resolvedPrimaryAttr
 
   for (const mode of project.dmxModes || []) {
+    const usedGeomAttrs = new Set();
+    // 先に NoFeature 以外の既使用属性を登録して、連番 NoFeatureN との衝突を防ぐ
     for (const ch of mode.channels || []) {
+      const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      const rawAttr = sortedFuncs[0]?.attribute || 'NoFeature';
+      const targetGeom = resolveGeomName(ch.geometryRole, mode);
+      if (rawAttr !== 'NoFeature') {
+        usedGeomAttrs.add(`${targetGeom}::${rawAttr}`);
+      }
+    }
+
+    for (const ch of mode.channels || []) {
+      const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      const rawAttr = sortedFuncs[0]?.attribute || 'NoFeature';
+      const targetGeom = resolveGeomName(ch.geometryRole, mode);
+
+      let resolvedPrimary = rawAttr;
+      if (rawAttr === 'NoFeature') {
+        if (!usedGeomAttrs.has(`${targetGeom}::NoFeature`)) {
+          usedGeomAttrs.add(`${targetGeom}::NoFeature`);
+        } else {
+          let n = 2;
+          while (usedGeomAttrs.has(`${targetGeom}::NoFeature${n}`)) {
+            n += 1;
+          }
+          resolvedPrimary = `NoFeature${n}`;
+          usedGeomAttrs.add(`${targetGeom}::${resolvedPrimary}`);
+        }
+      }
+      resolvedPrimaryAttrMap.set(ch, resolvedPrimary);
+      usedAttributes.push(resolvedPrimary);
+
       for (const fn of ch.functions || []) {
         if (fn.attribute) {
-          usedAttributes.push(fn.attribute);
+          usedAttributes.push(fn.attribute === 'NoFeature' && rawAttr === 'NoFeature' ? resolvedPrimary : fn.attribute);
           const stdEmitter = getStandardEmitterForAttribute(fn.attribute);
           if (stdEmitter && !emitterMap.has(stdEmitter.name)) {
             emitterMap.set(stdEmitter.name, stdEmitter);
@@ -315,25 +369,28 @@ export function buildGdtfDescriptionXml(project) {
     const bodyModel = modelEntries.find((m) => m.key === 'body').name;
     const pixelModel = modelEntries.find((m) => m.key === 'pixel').name;
     const pixelCount = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
-    const commonChCount = countModeChannels(project.dmxModes?.[0]?.channels || []);
     const pxChCount = Math.max(1, (project.pixelConfig?.pixelChannels || []).length);
     const totalLenX = layout.parts.body.sizeM.x;
     const stepX = totalLenX / pixelCount;
     const pixelZ = -layout.parts.body.sizeM.z;
 
     lines.push(`      <Beam Name="${escapeXml(geomNames.beam)}" Model="${escapeXml(pixelModel)}" Position="${rootIdentityPos}" ${beamAttrs} />`);
-    lines.push(`      <Geometry Name="${escapeXml(geomNames.root)}" Model="${escapeXml(bodyModel)}" Position="${rootIdentityPos}">`);
-    for (let i = 0; i < pixelCount; i += 1) {
-      const pxX = -totalLenX / 2 + stepX * (i + 0.5);
-      const dmxOffset = commonChCount + 1 + i * pxChCount;
-      const pxRefName = makeUniqueName(`Pixel${i + 1}`, usedGeomNames);
-      lines.push(
-        `        <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
-      );
-      lines.push(`          <Break DMXOffset="${dmxOffset}" />`);
-      lines.push('        </GeometryReference>');
-    }
-    lines.push('      </Geometry>');
+    const groups = pixelRootGroups.length > 0 ? pixelRootGroups : [{ commonChCount: 0, rootGeomName: geomNames.root }];
+    groups.forEach((grp, gIdx) => {
+      lines.push(`      <Geometry Name="${escapeXml(grp.rootGeomName)}" Model="${escapeXml(bodyModel)}" Position="${rootIdentityPos}">`);
+      for (let i = 0; i < pixelCount; i += 1) {
+        const pxX = -totalLenX / 2 + stepX * (i + 0.5);
+        const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
+        const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
+        const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
+        lines.push(
+          `        <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
+        );
+        lines.push(`          <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
+        lines.push('        </GeometryReference>');
+      }
+      lines.push('      </Geometry>');
+    });
   } else {
     const bodyModel = modelEntries.find((m) => m.key === 'body').name;
     const bPos = formatGdtfMatrix(0, 0, layout.beamGdtfPos.z);
@@ -348,17 +405,22 @@ export function buildGdtfDescriptionXml(project) {
   lines.push('    <DMXModes>');
   for (const mode of project.dmxModes || []) {
     const safeModeName = makeUniqueName(mode.name || 'Mode', usedModeNames);
-    lines.push(`      <DMXMode Name="${escapeXml(safeModeName)}" Geometry="${escapeXml(geomNames.root)}">`);
+    const modeRootGeom =
+      project.templateId === 'led_tape_pixel' ? modeRootGeomMap.get(mode) || geomNames.root : geomNames.root;
+    lines.push(`      <DMXMode Name="${escapeXml(safeModeName)}" Geometry="${escapeXml(modeRootGeom)}">`);
     lines.push('        <DMXChannels>');
 
     // 共通チャンネル / 通常チャンネルを出力
-    const usedChannelKeys = new Set();
     for (const ch of mode.channels || []) {
-      const targetGeom = project.templateId === 'led_tape_pixel' ? geomNames.root : resolveGeomName(ch.geometryRole);
-      emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, usedChannelKeys);
+      const targetGeom = resolveGeomName(ch.geometryRole, mode);
+      const resolvedAttr = resolvedPrimaryAttrMap.get(ch) || null;
+      emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, {
+        resolvedPrimaryAttr: resolvedAttr,
+        dmxBreak: '1',
+      });
     }
 
-    // ピクセル制御モード時は 1ピクセル分の雛形チャンネルを Geometry="Pixel" で出力
+    // ピクセル制御モード時は 1ピクセル分の雛形チャンネルを Geometry="Pixel"（DMXBreak="Overwrite"）で出力
     if (project.templateId === 'led_tape_pixel') {
       const pxChannels = project.pixelConfig?.pixelChannels || [];
       pxChannels.forEach((px, idx) => {
@@ -382,7 +444,9 @@ export function buildGdtfDescriptionXml(project) {
             },
           ],
         };
-        emitDmxChannelXml(lines, tempCh, geomNames.beam, idx + 1, wheelMap, emitterMap, usedChannelKeys);
+        emitDmxChannelXml(lines, tempCh, geomNames.beam, idx + 1, wheelMap, emitterMap, {
+          dmxBreak: 'Overwrite',
+        });
       });
     }
 
@@ -406,22 +470,19 @@ export function buildGdtfDescriptionXml(project) {
   };
 }
 
-function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitterMap, usedChannelKeys) {
+function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitterMap, options = {}) {
   const res = ch.resolution === 2 ? 2 : 1;
+  const maxDmx = res === 2 ? 65535 : 255;
   const offsetStr = res === 2 ? `${startOffset},${startOffset + 1}` : `${startOffset}`;
   const funcs = Array.isArray(ch.functions) && ch.functions.length > 0 ? ch.functions : [];
   if (funcs.length === 0) return;
 
-  // 同じ Geometry + LogicalAttribute の衝突を避けるため、LogicalChannel の主属性を決定
-  const primaryAttr = funcs[0].attribute || 'NoFeature';
-  let lcKey = `${targetGeom}_${primaryAttr}`;
-  if (usedChannelKeys.has(lcKey)) {
-    // 万一同じ Geometry に同属性がある場合は NoFeature やインデックスではなく Geometry 側で区別
-    lcKey = `${targetGeom}_${primaryAttr}_${startOffset}`;
-  }
-  usedChannelKeys.add(lcKey);
-
+  // DMXFrom 昇順にソートした上で、先頭機能から LogicalChannel の主属性を決定する
   const sortedInputFuncs = [...funcs].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+  const rawPrimaryAttr = sortedInputFuncs[0].attribute || 'NoFeature';
+  const primaryAttr = options.resolvedPrimaryAttr || rawPrimaryAttr;
+  const isReserved = rawPrimaryAttr === 'NoFeature';
+
   const usedCfNames = new Set();
   const resolvedFuncs = sortedInputFuncs.map((fn, idx) => ({
     ...fn,
@@ -430,10 +491,11 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
 
   const firstFuncName = resolvedFuncs[0].safeName;
   const initialFunction = `${targetGeom}_${primaryAttr}.${primaryAttr}.${firstFuncName}`;
-  const highlightStr = primaryAttr === 'NoFeature' ? 'None' : formatDmxValue(ch.highlightVal ?? 0, res);
+  const highlightStr = isReserved ? 'None' : formatDmxValue(ch.highlightVal ?? 0, res);
+  const dmxBreak = options.dmxBreak || '1';
 
   lines.push(
-    `          <DMXChannel DMXBreak="1" Offset="${offsetStr}" Highlight="${highlightStr}" InitialFunction="${escapeXml(initialFunction)}" Geometry="${escapeXml(targetGeom)}">`,
+    `          <DMXChannel DMXBreak="${escapeXml(dmxBreak)}" Offset="${offsetStr}" Highlight="${highlightStr}" InitialFunction="${escapeXml(initialFunction)}" Geometry="${escapeXml(targetGeom)}">`,
   );
 
   const masterAttr = ch.master && ch.master !== 'None' ? ` Master="${escapeXml(ch.master)}"` : '';
@@ -443,14 +505,16 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
   // DMXFrom を 0 から隙間なく並べる
   for (let i = 0; i < resolvedFuncs.length; i += 1) {
     const fn = resolvedFuncs[i];
-    const startDmx = i === 0 ? 0 : Math.max(0, Math.min(255, Math.round(fn.dmxFrom ?? 0)));
+    const startDmx = i === 0 ? 0 : Math.max(0, Math.min(maxDmx, Math.round(fn.dmxFrom ?? 0)));
     const nextStartDmx =
-      i + 1 < resolvedFuncs.length ? Math.max(startDmx + 1, Math.round(resolvedFuncs[i + 1].dmxFrom ?? 255)) : 256;
+      i + 1 < resolvedFuncs.length
+        ? Math.max(startDmx + 1, Math.min(maxDmx, Math.round(resolvedFuncs[i + 1].dmxFrom ?? maxDmx)))
+        : maxDmx + 1;
     const endDmx = nextStartDmx - 1;
 
     const dmxFromStr = formatDmxValue(startDmx, res);
     const defaultStr = formatDmxValue(fn.defaultVal ?? startDmx, res);
-    const attrName = fn.attribute || primaryAttr;
+    const attrName = fn.attribute === 'NoFeature' && isReserved ? primaryAttr : fn.attribute || primaryAttr;
     const stdEmitter = getStandardEmitterForAttribute(attrName);
     const emitterAttr =
       stdEmitter && emitterMap.has(stdEmitter.name) ? ` Emitter="${escapeXml(stdEmitter.name)}"` : '';

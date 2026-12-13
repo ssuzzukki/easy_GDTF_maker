@@ -4,9 +4,10 @@
  */
 
 import { FIXTURE_TEMPLATES } from './presets.js';
-import { generateUuid, sanitizeGdtfName } from '../gdtf/sanitize.js';
+import { convertDmx8To16, generateUuid, sanitizeGdtfName, sanitizeImageDataUrl } from '../gdtf/sanitize.js';
 
 const DRAFT_STORAGE_KEY = 'easy_gdtf_maker_draft_v1';
+const CURRENT_PROJECT_VERSION = 2;
 
 /**
  * テンプレートIDから初期プロジェクト状態を生成する
@@ -15,7 +16,7 @@ export function createDefaultProject(templateId = 'static_par') {
   const tpl = FIXTURE_TEMPLATES.find((t) => t.id === templateId) || FIXTURE_TEMPLATES[0];
 
   const baseProject = {
-    version: 1,
+    version: CURRENT_PROJECT_VERSION,
     templateId: tpl.id,
     meta: {
       manufacturer: 'SampleMaker',
@@ -130,8 +131,8 @@ function createDefaultDmxModes(templateId) {
         id: 'mode_1',
         name: 'Standard',
         channels: [
-          createSimpleChannel(1, 'Pan', 'yoke', 2, 128, 128, -270, 270),
-          createSimpleChannel(3, 'Tilt', 'head', 2, 128, 128, -135, 135),
+          createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270),
+          createSimpleChannel(3, 'Tilt', 'head', 2, 32768, 32768, -135, 135),
           createSimpleChannel(5, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'),
           createSimpleChannel(6, 'Shutter1Strobe', 'beam', 1, 0, 0, 0, 20),
           createWheelChannel(7, 'Color1', 'beam', 'wheel_color_1'),
@@ -192,7 +193,7 @@ export function createSimpleChannel(
         name: sanitizeGdtfName(attribute, 'Func'),
         attribute,
         dmxFrom: 0,
-        dmxTo: 255,
+        dmxTo: resolution === 2 ? 65535 : 255,
         defaultVal,
         physicalFrom,
         physicalTo,
@@ -333,8 +334,8 @@ export function createSamplePreset(sampleId) {
         id: 'mode_adv14',
         name: '14chMode',
         channels: [
-          createSimpleChannel(1, 'Pan', 'yoke', 2, 128, 128, -270, 270),
-          createSimpleChannel(3, 'Tilt', 'head', 2, 128, 128, -135, 135),
+          createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270),
+          createSimpleChannel(3, 'Tilt', 'head', 2, 32768, 32768, -135, 135),
           createSimpleChannel(5, 'PositionMSpeed', 'root', 1, 0, 0, 0, 1),
           {
             id: 'ch_color',
@@ -662,13 +663,75 @@ export function createSamplePreset(sampleId) {
 }
 
 /**
- * localStorage へ下書き保存
+ * 旧バージョンデータ移行・DataURL サニタイズ・必須構造の補完を行う
+ */
+export function migrateProjectData(raw) {
+  const base = createDefaultProject(raw?.templateId || 'static_par');
+  const prevVersion = Number(raw?.version) || 1;
+  const project = {
+    ...base,
+    ...raw,
+    meta: { ...base.meta, ...(raw.meta || {}) },
+    dimensionsMm: { ...base.dimensionsMm, ...(raw.dimensionsMm || {}) },
+    models: {
+      parts: {
+        ...base.models.parts,
+        ...(raw.models?.parts || {}),
+      },
+    },
+    beam: { ...base.beam, ...(raw.beam || {}) },
+    pixelConfig: {
+      ...base.pixelConfig,
+      ...(raw.pixelConfig || {}),
+    },
+    wheels: Array.isArray(raw.wheels) ? raw.wheels : [],
+    dmxModes: Array.isArray(raw.dmxModes) ? raw.dmxModes : base.dmxModes,
+    previewTest: { ...base.previewTest, ...(raw.previewTest || {}) },
+    thumbnailDataUrl: sanitizeImageDataUrl(raw.thumbnailDataUrl || ''),
+  };
+
+  for (const w of project.wheels) {
+    if (!Array.isArray(w.slots)) w.slots = [];
+    for (const s of w.slots) {
+      if (s.imageDataUrl) {
+        s.imageDataUrl = sanitizeImageDataUrl(s.imageDataUrl);
+      }
+    }
+  }
+
+  // v1 -> v2: 16bit チャンネルの 0..255 表現を 0..65535 へ移行
+  if (prevVersion < 2) {
+    for (const mode of project.dmxModes) {
+      for (const ch of mode.channels || []) {
+        if (ch.resolution === 2) {
+          ch.highlightVal = convertDmx8To16(ch.highlightVal ?? 0);
+          for (const fn of ch.functions || []) {
+            fn.dmxFrom = convertDmx8To16(fn.dmxFrom ?? 0);
+            fn.dmxTo = fn.dmxTo != null ? convertDmx8To16(fn.dmxTo) : 65535;
+            fn.defaultVal = convertDmx8To16(fn.defaultVal ?? 0);
+            for (const cs of fn.channelSets || []) {
+              cs.dmxFrom = convertDmx8To16(cs.dmxFrom ?? 0);
+              if (cs.dmxTo != null) cs.dmxTo = convertDmx8To16(cs.dmxTo);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  project.version = CURRENT_PROJECT_VERSION;
+  return project;
+}
+
+/**
+ * localStorage へ下書き保存（成否を返す）
  */
 export function saveDraftToStorage(project) {
   try {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(project));
-  } catch {
-    // 容量超過（大きいカスタムGLB等）の場合は無視
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err };
   }
 }
 
@@ -680,7 +743,7 @@ export function loadDraftFromStorage() {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && parsed.meta && parsed.dmxModes ? parsed : null;
+    return parsed && parsed.meta && parsed.dmxModes ? migrateProjectData(parsed) : null;
   } catch {
     return null;
   }
@@ -694,5 +757,5 @@ export function parseProjectJson(jsonText) {
   if (!parsed || typeof parsed !== 'object' || !parsed.meta || !Array.isArray(parsed.dmxModes)) {
     throw new Error('有効な easy_GDTF_maker プロジェクト JSON ではありません');
   }
-  return parsed;
+  return migrateProjectData(parsed);
 }

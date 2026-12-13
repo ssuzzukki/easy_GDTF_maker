@@ -230,12 +230,18 @@ export function renderStep2(container, project, actions) {
     });
   });
 
-  // Beam 設定
+  // Beam 設定（3D形状に影響する項目のみ 3D プレビューを再構築）
+  const threeDBeamKeys = new Set(['beamType', 'beamAngle', 'beamRadius']);
+
   container.querySelectorAll('[data-beam]').forEach((sel) => {
     sel.addEventListener('change', () => {
       const k = sel.getAttribute('data-beam');
       project.beam[k] = sel.value;
-      actions.onGeometryOrDataChange();
+      if (threeDBeamKeys.has(k)) {
+        actions.onGeometryOrDataChange();
+      } else {
+        actions.onSoftChange();
+      }
     });
   });
 
@@ -245,7 +251,11 @@ export function renderStep2(container, project, actions) {
       const val = Number(el.value);
       if (Number.isFinite(val)) {
         project.beam[k] = val;
-        actions.onGeometryOrDataChange();
+        if (threeDBeamKeys.has(k)) {
+          actions.onGeometryOrDataChange();
+        } else {
+          actions.onSoftChange();
+        }
       }
     });
   });

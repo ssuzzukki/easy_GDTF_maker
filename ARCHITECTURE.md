@@ -44,7 +44,7 @@ easy_GDTF_maker/
 
 1. **入力データ (`project`)**:
    - `js/state/projectState.js` が管理する 1つのプレーンな JavaScript オブジェクト（そのまま `.json` として保存・復元可能）。
-   - 画面上の寸法はすべて **`mm`**、DMX 値入力はすべて **`0〜255`** で保持します。
+   - 画面上の寸法はすべて **`mm`**、DMX 値入力は解像度に応じて **`0〜255`（8bit） / `0〜65535`（16bit）** で保持します（旧 `v1` データ読み込み時は自動マイグレーション）。
 2. **プレビュー (`preview3d.js` / `main.js`)**:
    - Step 1〜3 の変更時に `computeFixtureLayout(project)` で各パーツのサイズ `[m]` と接続座標を算出し、Three.js でリアルタイム描画します。
    - 右下インスペクタは `buildGdtfDescriptionXml(project)` を呼び出し、いつでも生成される XML を確認できます。

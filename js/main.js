@@ -18,7 +18,7 @@ import {
 import { FixturePreview3D } from './viewer/preview3d.js';
 import { renderStep1 } from './ui/step1Basic.js';
 import { renderStep2 } from './ui/step2Models.js';
-import { renderStep3 } from './ui/step3DmxWheels.js';
+import { getActiveModeIndex, renderStep3, resetStep3UiState, setActiveModeIndex } from './ui/step3DmxWheels.js';
 import { renderStep4 } from './ui/step4Export.js';
 
 let project = loadDraftFromStorage() || createDefaultProject('static_par');
@@ -27,6 +27,9 @@ let currentInspector = 'dmx';
 let totalVertexCount = 0;
 let preview3d = null;
 let rebuildTimer = null;
+let draftSaveTimer = null;
+let hasPendingDraft = false;
+let hasWarnedStorageQuota = false;
 
 const stepContentEl = document.getElementById('stepContent');
 const inspectorBodyEl = document.getElementById('inspectorBody');
@@ -48,14 +51,19 @@ const actions = {
     project = createDefaultProject(tplId);
     project.meta.manufacturer = keepMeta.manufacturer;
     project.meta.description = keepMeta.description;
-    onProjectChanged(true);
+    resetStep3UiState();
+    syncPreviewControlsFromProject();
+    onProjectChanged(true, { resetTarget: true });
     renderCurrentStep();
   },
   onSoftChange() {
     onProjectChanged(false);
   },
   onGeometryOrDataChange() {
-    onProjectChanged(true);
+    onProjectChanged(true, { resetTarget: false });
+  },
+  onModeSelectionChanged() {
+    refreshInspector();
   },
   captureThumbnail() {
     return preview3d ? preview3d.captureThumbnailDataUrl(256) : '';
@@ -76,10 +84,12 @@ async function init() {
   bindHeaderControls();
   bindTabs();
   bindPreviewControls();
+  syncPreviewControlsFromProject();
+  window.addEventListener('beforeunload', flushDraftSave);
 
   updateStepTabs();
   renderCurrentStep();
-  await refresh3DPreview();
+  await refresh3DPreview({ resetTarget: true });
   refreshInspector();
   syncMovingControlsVisibility();
 }
@@ -90,7 +100,9 @@ function bindHeaderControls() {
     if (!val) return;
     project = createSamplePreset(val);
     e.target.value = '';
-    onProjectChanged(true);
+    resetStep3UiState();
+    syncPreviewControlsFromProject();
+    onProjectChanged(true, { resetTarget: true });
     renderCurrentStep();
     showToast('サンプルプリセットを読み込みました');
   });
@@ -112,7 +124,9 @@ function bindHeaderControls() {
     try {
       const text = await file.text();
       project = parseProjectJson(text);
-      onProjectChanged(true);
+      resetStep3UiState();
+      syncPreviewControlsFromProject();
+      onProjectChanged(true, { resetTarget: true });
       renderCurrentStep();
       showToast('プロジェクト JSON を読み込みました');
     } catch (err) {
@@ -124,8 +138,10 @@ function bindHeaderControls() {
   document.getElementById('btnResetProject')?.addEventListener('click', () => {
     project = createDefaultProject('static_par');
     currentStep = 1;
+    resetStep3UiState();
+    syncPreviewControlsFromProject();
     updateStepTabs();
-    onProjectChanged(true);
+    onProjectChanged(true, { resetTarget: true });
     renderCurrentStep();
     showToast('プロジェクトを初期化しました');
   });
@@ -196,22 +212,56 @@ function renderCurrentStep() {
   else renderStep4(stepContentEl, project, actions, totalVertexCount);
 }
 
-function onProjectChanged(rebuild3D) {
-  saveDraftToStorage(project);
+function syncPreviewControlsFromProject() {
+  const pt = project.previewTest || { panDeg: 0, tiltDeg: 0, beamColor: '#ffffff' };
+  const beamColorEl = document.getElementById('testBeamColor');
+  const panEl = document.getElementById('testPanSlider');
+  const tiltEl = document.getElementById('testTiltSlider');
+  const panValEl = document.getElementById('testPanValue');
+  const tiltValEl = document.getElementById('testTiltValue');
+  if (beamColorEl) beamColorEl.value = pt.beamColor || '#ffffff';
+  if (panEl) panEl.value = String(pt.panDeg || 0);
+  if (tiltEl) tiltEl.value = String(pt.tiltDeg || 0);
+  if (panValEl) panValEl.textContent = `${pt.panDeg || 0}°`;
+  if (tiltValEl) tiltValEl.textContent = `${pt.tiltDeg || 0}°`;
+}
+
+function scheduleDraftSave() {
+  hasPendingDraft = true;
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(flushDraftSave, 400);
+}
+
+function flushDraftSave() {
+  if (!hasPendingDraft) return;
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = null;
+  hasPendingDraft = false;
+  const res = saveDraftToStorage(project);
+  if (res.ok) {
+    hasWarnedStorageQuota = false;
+  } else if (!hasWarnedStorageQuota) {
+    hasWarnedStorageQuota = true;
+    showToast('自動保存の上限容量を超えました（大きい3D/画像等）。「プロジェクト保存(.json)」で保存してください');
+  }
+}
+
+function onProjectChanged(rebuild3D, { resetTarget = false } = {}) {
+  scheduleDraftSave();
   syncMovingControlsVisibility();
   refreshInspector();
   if (rebuild3D) {
     clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(() => {
-      refresh3DPreview();
+      refresh3DPreview({ resetTarget });
     }, 60);
   }
 }
 
-async function refresh3DPreview() {
+async function refresh3DPreview({ resetTarget = false } = {}) {
   if (!preview3d) return;
   try {
-    totalVertexCount = await preview3d.updateFromProject(project);
+    totalVertexCount = await preview3d.updateFromProject(project, { resetTarget });
     if (vertexBadgeEl) {
       vertexBadgeEl.textContent = `頂点数: ${totalVertexCount}`;
       vertexBadgeEl.classList.toggle('warn', totalVertexCount > 1200);
@@ -244,16 +294,18 @@ function refreshInspector() {
     return;
   }
 
-  const mode = modes[0];
+  const modeIdx = Math.min(getActiveModeIndex(), Math.max(0, modes.length - 1));
+  const mode = modes[modeIdx];
   const sorted = [...(mode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
   const rows = sorted
     .map((ch) => {
       const chLabel = ch.resolution === 2 ? `${ch.offset}-${ch.offset + 1}` : `${ch.offset}`;
-      const fnSummary = (ch.functions || [])
+      const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      const fnSummary = sortedFuncs
         .map((f) =>
           f.attribute === 'NoFeature'
             ? '未使用 (NoFeature)'
-            : `${f.attribute}${ch.functions.length > 1 ? `(${f.dmxFrom}~)` : ''}`,
+            : `${f.attribute}${sortedFuncs.length > 1 ? `(${f.dmxFrom}~)` : ''}`,
         )
         .join(' / ');
       return `
@@ -261,7 +313,7 @@ function refreshInspector() {
           <td class="mono">${chLabel}</td>
           <td class="mono">${escapeXml(ch.geometryRole)}</td>
           <td>${escapeXml(fnSummary)}</td>
-          <td class="mono">${ch.functions?.[0]?.defaultVal ?? 0}</td>
+          <td class="mono">${sortedFuncs[0]?.defaultVal ?? 0}</td>
         </tr>
       `;
     })
@@ -275,8 +327,12 @@ function refreshInspector() {
   }
 
   inspectorBodyEl.innerHTML = `
-    <div style="margin-bottom: 6px; font-size: 11px; color: var(--text-muted);">
-      モード: <strong>${escapeXml(mode.name)}</strong>（全 ${modes.length} モード）
+    <div style="margin-bottom: 6px; font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;">
+      <span>モード:</span>
+      <select id="inspectorModeSelect" class="select-compact">
+        ${modes.map((m, i) => `<option value="${i}" ${i === modeIdx ? 'selected' : ''}>${escapeXml(m.name || `Mode${i + 1}`)}</option>`).join('')}
+      </select>
+      <span>（全 ${modes.length} モード）</span>
     </div>
     <table class="data-table">
       <thead>
@@ -284,13 +340,19 @@ function refreshInspector() {
           <th style="width: 56px;">CH</th>
           <th style="width: 72px;">部位</th>
           <th>属性 / 機能</th>
-          <th style="width: 54px;">Def</th>
+          <th style="width: 60px;">Def</th>
         </tr>
       </thead>
       <tbody>${rows || '<tr><td colspan="4">未設定</td></tr>'}</tbody>
     </table>
     ${pixelNote}
   `;
+
+  inspectorBodyEl.querySelector('#inspectorModeSelect')?.addEventListener('change', (e) => {
+    setActiveModeIndex(Number(e.target.value));
+    refreshInspector();
+    if (currentStep === 3) renderCurrentStep();
+  });
 }
 
 let toastTimer = null;
