@@ -14,8 +14,8 @@ import {
   isPixelProject,
   isWashBarProject,
 } from './modelBuilder.js';
-import { dataUrlToUint8Array, generateNumberedGoboDataUrl } from './goboGenerator.js';
-import { sanitizeGdtfName } from './sanitize.js';
+import { dataUrlToUint8Array, ensurePngDataUrl, generateNumberedGoboDataUrl } from './goboGenerator.js';
+import { sanitizeArchiveFileNamePart, sanitizeGdtfName } from './sanitize.js';
 
 /**
  * 現在のプロジェクトから .gdtf パッケージ（Blob とファイル名、総頂点数）を生成する
@@ -83,20 +83,24 @@ export async function buildGdtfPackage(project) {
     modelsFolder.file('pixel.glb', pixelBytes);
   }
 
-  // 3. ゴボ画像（アップロード画像 または 自動生成番号入りPNG）を wheels/ に格納
+  // 3. ゴボ画像（アップロード画像 または 自動生成番号入りPNG）を wheels/ に格納（Annex E 準拠で必ず PNG 化）
   if (wheelImages.length > 0) {
     const wheelsFolder = zip.folder('wheels');
     for (const item of wheelImages) {
-      const dataUrl = item.dataUrl || generateNumberedGoboDataUrl(item.label);
-      if (dataUrl) {
-        wheelsFolder.file(`${item.resourceName}.png`, dataUrlToUint8Array(dataUrl));
+      const rawDataUrl = item.dataUrl || generateNumberedGoboDataUrl(item.label);
+      const pngDataUrl = rawDataUrl ? await ensurePngDataUrl(rawDataUrl, 1024) : '';
+      if (pngDataUrl) {
+        wheelsFolder.file(`${item.resourceName}.png`, dataUrlToUint8Array(pngDataUrl));
       }
     }
   }
 
-  // 4. サムネイル画像 (thumbnail.png) をルートに格納
+  // 4. サムネイル画像 (thumbnail.png) をルートに格納（PNG へ正規化）
   if (project.thumbnailDataUrl) {
-    zip.file('thumbnail.png', dataUrlToUint8Array(project.thumbnailDataUrl));
+    const thumbPngUrl = await ensurePngDataUrl(project.thumbnailDataUrl, 1024);
+    if (thumbPngUrl) {
+      zip.file('thumbnail.png', dataUrlToUint8Array(thumbPngUrl));
+    }
   }
 
   // 5. ZIP バイナリ生成（GDTF ファイル名慣例: Manufacturer@Name.gdtf）
@@ -106,8 +110,8 @@ export async function buildGdtfPackage(project) {
     compressionOptions: { level: 6 },
   });
 
-  const safeMfg = sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic').replace(/\s+/g, '_');
-  const safeName = sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture').replace(/\s+/g, '_');
+  const safeMfg = sanitizeArchiveFileNamePart(sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic'), 'Generic');
+  const safeName = sanitizeArchiveFileNamePart(sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture'), 'Fixture');
   const fileName = `${safeMfg}@${safeName}.gdtf`;
 
   return { blob, fileName, xml, totalVertexCount };

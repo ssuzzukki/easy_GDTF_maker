@@ -6,12 +6,17 @@
 import { validateProject } from '../gdtf/validator.js';
 import { buildGdtfPackage, triggerBrowserDownload } from '../gdtf/exporter.js';
 import { convertImageFileToGoboPng } from '../gdtf/goboGenerator.js';
-import { escapeXml, sanitizeGdtfName, sanitizeImageDataUrl } from '../gdtf/sanitize.js';
+import {
+  escapeXml,
+  sanitizeArchiveFileNamePart,
+  sanitizeGdtfName,
+  sanitizeImageDataUrl,
+} from '../gdtf/sanitize.js';
 
 export function renderStep4(container, project, actions, totalVertexCount = 0) {
   const result = validateProject(project, totalVertexCount);
-  const safeMfg = sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic').replace(/\s+/g, '_');
-  const safeName = sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture').replace(/\s+/g, '_');
+  const safeMfg = sanitizeArchiveFileNamePart(sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic'), 'Generic');
+  const safeName = sanitizeArchiveFileNamePart(sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture'), 'Fixture');
   const expectedFileName = `${safeMfg}@${safeName}.gdtf`;
   const safeThumbUrl = sanitizeImageDataUrl(project.thumbnailDataUrl);
 

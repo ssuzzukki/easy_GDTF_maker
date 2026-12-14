@@ -15,14 +15,14 @@ import { mmToMeters } from './sanitize.js';
  * ムービングヘッドテンプレートの基準寸法 [m]（合計 0.295 x 0.290 x 0.485 m の比率ベース）
  */
 const MOVING_BASE_RATIO = {
-  total: { x: 0.295, y: 0.290, z: 0.485 },
+  total: { x: 0.295, y: 0.290, z: 0.4225 },
   base: { x: 0.295, y: 0.290, z: 0.115 },
   yoke: { x: 0.275, y: 0.120, z: 0.255 },
   head: { x: 0.195, y: 0.230, z: 0.205 },
   // GDTF 吊り下げ(-Z)座標での接続オフセット（親の原点から子への相対移動）
   yokeOffsetZ: -0.115,
   headOffsetZ: -0.205, // ヨーク根元からヘッド中心軸まで
-  beamOffsetZ: -0.105, // ヘッド中心軸からレンズ先端まで
+  beamOffsetZ: -0.1025, // ヘッド中心軸からレンズ先端まで
 };
 
 /**
@@ -76,14 +76,15 @@ function addWashLensRow(group, sx, sy, bottomY, lensCount, lensMat) {
   const n = Math.max(1, Math.min(24, Math.round(lensCount || 8)));
   const usableX = sx * 0.92;
   const pitch = usableX / n;
-  const radius = Math.max(0.006, Math.min(pitch * 0.38, sy * 0.36));
+  const radius = Math.max(0.006, Math.min(pitch * 0.41, sy * 0.39));
   const lensH = 0.006;
   const sharedGeom = new THREE.CylinderGeometry(radius, radius, lensH, 8, 1);
 
   for (let i = 0; i < n; i += 1) {
     const mesh = new THREE.Mesh(sharedGeom, lensMat);
     mesh.userData.isLensMesh = true;
-    mesh.position.set(-usableX / 2 + pitch * (i + 0.5), bottomY + lensH / 2, 0);
+    // 底面からわずかに出してボックス面との Z-fighting を防ぐ
+    mesh.position.set(-usableX / 2 + pitch * (i + 0.5), bottomY - 0.001, 0);
     group.add(mesh);
   }
 }
@@ -109,8 +110,8 @@ export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
   });
   const lensMat = new THREE.MeshStandardMaterial({
     color: 0xdbeafe,
-    emissive: 0x1e3a5f,
-    emissiveIntensity: 0.35,
+    // glTF拡張 KHR_materials_emissive_strength 出力を防ぐため emissiveIntensity は 1.0 を維持する
+    emissive: 0x0b1624,
     roughness: 0.2,
     metalness: 0.1,
   });
@@ -263,12 +264,13 @@ export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
   if (shape === 'wash_bar_head') {
     const mainH = Math.max(0.01, sz * 0.92);
     const headBox = new THREE.Mesh(new THREE.BoxGeometry(sx, mainH, sy), bodyMat);
-    headBox.position.set(0, 0, 0);
+    // 底面が -sz * 0.5 に揃うように配置し、レンズが浮かないようにする
+    headBox.position.set(0, -sz * 0.04, 0);
     group.add(headBox);
 
     const finH = Math.max(0.004, sz * 0.08);
     const fin = new THREE.Mesh(new THREE.BoxGeometry(sx * 0.94, finH, sy * 0.72), accentMat);
-    fin.position.set(0, sz * 0.44, 0);
+    fin.position.set(0, sz * 0.46, 0);
     group.add(fin);
 
     if (!options.omitLenses) {
@@ -334,8 +336,7 @@ export function computeFixtureLayout(project) {
     const yokePosZ = parts.base?.source === 'custom' ? -resolvedBase.z : MOVING_BASE_RATIO.yokeOffsetZ * rz;
     const headPosZ =
       parts.yoke?.source === 'custom' ? -(resolvedYoke.z * 0.8) : MOVING_BASE_RATIO.headOffsetZ * rz;
-    const beamPosZ =
-      parts.head?.source === 'custom' ? -(resolvedHead.z * 0.5) : -(resolvedHead.z * 0.5);
+    const beamPosZ = -(resolvedHead.z * 0.5);
 
     return {
       isMoving: true,

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   buildPartObject3D,
+  buildTemplatePartMesh,
   computeFixtureLayout,
   computePixelModelSizeM,
   countVertices,
@@ -175,36 +176,48 @@ export class FixturePreview3D {
         newGroup.add(bodyObj);
       }
 
-      if (isPixel) {
-        const pxLayout = computePixelModelSizeM(project, layout);
-        const lensRadius = Math.max(0.004, Math.min(pxLayout.x, pxLayout.y) * 0.48);
-        const lensGeom = new THREE.CylinderGeometry(lensRadius, lensRadius, pxLayout.z, 8, 1);
+      const drawBeam = project.beam?.beamType !== 'None';
+      if (drawBeam) {
+        const displayCount = isPixel ? lensCount : Math.min(24, lensCount);
+        const barSize = layout.hasTilt ? layout.parts.head.sizeM : layout.parts.body.sizeM;
+        const pxLayout = isPixel
+          ? computePixelModelSizeM(project, layout)
+          : {
+              usableLenX: barSize.x * 0.92,
+              pitchM: (barSize.x * 0.92) / displayCount,
+              x: Math.max(0.012, Math.min(((barSize.x * 0.92) / displayCount) * 0.82, barSize.y * 0.78)),
+              y: Math.max(0.012, Math.min(((barSize.x * 0.92) / displayCount) * 0.82, barSize.y * 0.78)),
+              z: Math.max(0.006, Math.min(0.02, barSize.z * 0.16)),
+            };
+
+        const lensRadius = Math.max(0.005, Math.min(pxLayout.x, pxLayout.y) * 0.46);
+        const lensGeom = new THREE.CylinderGeometry(lensRadius, lensRadius, 0.005, 12, 1);
         const lensMat = new THREE.MeshBasicMaterial({ color: beamColor });
         newBeamMats.push(lensMat);
 
-        const drawCones = project.beam?.beamType !== 'None' && project.beam?.beamType !== 'Glow';
+        const drawCones = project.beam?.beamType !== 'Glow';
         let coneGeom = null;
         let coneMat = null;
-        const coneLen = 0.48;
+        const coneLen = 0.55;
         if (drawCones) {
-          const rStart = Math.max(0.004, pxLayout.x * 0.45);
+          const rStart = Math.max(0.005, lensRadius * 0.95);
           const halfAngleRad = THREE.MathUtils.degToRad(Math.min(75, Math.max(2, (project.beam.beamAngle || 15) / 2)));
           const rEnd = rStart + Math.tan(halfAngleRad) * coneLen;
-          coneGeom = new THREE.CylinderGeometry(rStart, rEnd, coneLen, 12, 1, true);
+          coneGeom = new THREE.CylinderGeometry(rStart, rEnd, coneLen, 14, 1, true);
           coneMat = new THREE.MeshBasicMaterial({
             color: beamColor,
             transparent: true,
-            opacity: Math.max(0.06, 0.24 / Math.sqrt(lensCount)),
+            opacity: Math.max(0.08, Math.min(0.22, 0.42 / Math.sqrt(displayCount))),
             side: THREE.DoubleSide,
             depthWrite: false,
           });
           newBeamMats.push(coneMat);
         }
 
-        for (let i = 0; i < lensCount; i += 1) {
+        for (let i = 0; i < displayCount; i += 1) {
           const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
           const lensMesh = new THREE.Mesh(lensGeom, lensMat);
-          lensMesh.position.set(pxX, layout.beamGdtfPos.z - pxLayout.z / 2, 0);
+          lensMesh.position.set(pxX, layout.beamGdtfPos.z - 0.004, 0);
           beamTargetParent.add(lensMesh);
 
           if (coneGeom && coneMat) {
@@ -213,11 +226,12 @@ export class FixturePreview3D {
             beamTargetParent.add(coneMesh);
           }
         }
-        totalVertices += 34; // pixel 1種分のモデル想定頂点
-      } else {
-        const beamPreview = this.createBeamPreviewObject(project.beam, beamColor, newBeamMats);
-        beamPreview.position.set(0, layout.beamGdtfPos.z, 0);
-        beamTargetParent.add(beamPreview);
+      }
+      if (isPixel) {
+        const pxLayout = computePixelModelSizeM(project, layout);
+        const pxTemplate = buildTemplatePartMesh('wash_pixel', pxLayout);
+        totalVertices += countVertices(pxTemplate);
+        this.disposeGroup(pxTemplate);
       }
     } else if (project.templateId === 'led_tape_pixel') {
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
@@ -227,20 +241,20 @@ export class FixturePreview3D {
 
       // ピクセルドットを X 軸に沿って等間隔に可視化
       const count = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
-      const lenX = layout.parts.body.sizeM.x;
-      const stepX = lenX / count;
-      const pixelW = Math.max(0.004, Math.min(stepX * 0.7, layout.parts.body.sizeM.y));
-      const dotGeom = new THREE.BoxGeometry(pixelW, 0.004, pixelW);
+      const pxLayout = computePixelModelSizeM(project, layout);
+      const dotGeom = new THREE.BoxGeometry(pxLayout.x, 0.004, pxLayout.y);
       const dotMat = new THREE.MeshBasicMaterial({ color: beamColor });
       newBeamMats.push(dotMat);
 
       for (let i = 0; i < count; i += 1) {
-        const pxX = -lenX / 2 + stepX * (i + 0.5);
+        const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
         const dot = new THREE.Mesh(dotGeom, dotMat);
         dot.position.set(pxX, layout.beamGdtfPos.z - 0.002, 0);
         newGroup.add(dot);
       }
-      totalVertices += 24; // pixel 1種分のモデル想定頂点
+      const pxTemplate = buildTemplatePartMesh('box', pxLayout);
+      totalVertices += countVertices(pxTemplate);
+      this.disposeGroup(pxTemplate);
     } else {
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
       if (buildId !== this.currentBuildId) return totalVertices;
@@ -294,6 +308,9 @@ export class FixturePreview3D {
     const color = new THREE.Color(previewTest.beamColor || '#ffffff');
     for (const mat of this.beamMaterials) {
       mat.color.copy(color);
+      if (mat.emissive) {
+        mat.emissive.copy(color).multiplyScalar(0.8);
+      }
     }
   }
 

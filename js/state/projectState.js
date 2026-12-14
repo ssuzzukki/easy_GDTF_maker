@@ -773,43 +773,173 @@ export function createSamplePreset(sampleId) {
   return createDefaultProject('static_par');
 }
 
+function toFiniteNumber(val, fallback = 0, min = -Infinity, max = Infinity) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+function sanitizeHexColor(val, fallback = '#ffffff') {
+  const str = String(val ?? '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(str) ? str.toLowerCase() : fallback;
+}
+
+const VALID_TEMPLATES = new Set(['static_par', 'moving_head', 'led_tape_single', 'led_tape_pixel', 'led_wash_bar']);
+const VALID_LAMP_TYPES = new Set(['LED', 'Discharge', 'Tungsten', 'Halogen']);
+const VALID_BEAM_TYPES = new Set(['Wash', 'Spot', 'Glow', 'PC', 'Fresnel', 'None', 'Rectangle']);
+const VALID_ORIGIN_SNAPS = new Set(['top', 'center', 'bottom', 'none']);
+const VALID_GEOM_ROLES = new Set(['root', 'yoke', 'head', 'beam']);
+const VALID_MASTERS = new Set(['None', 'Grand', 'Group']);
+
 /**
- * 旧バージョンデータ移行・DataURL サニタイズ・必須構造の補完を行う
+ * 旧バージョンデータ移行・DataURL/数値サニタイズ・必須構造の補完を行う
  */
 export function migrateProjectData(raw) {
-  const base = createDefaultProject(raw?.templateId || 'static_par');
-  const prevVersion = Number(raw?.version) || 1;
-  const project = {
-    ...base,
-    ...raw,
-    meta: { ...base.meta, ...(raw.meta || {}) },
-    dimensionsMm: { ...base.dimensionsMm, ...(raw.dimensionsMm || {}) },
-    models: {
-      parts: {
-        ...base.models.parts,
-        ...(raw.models?.parts || {}),
-      },
-    },
-    beam: { ...base.beam, ...(raw.beam || {}) },
-    washConfig: { ...base.washConfig, ...(raw.washConfig || {}) },
-    pixelConfig: {
-      ...base.pixelConfig,
-      ...(raw.pixelConfig || {}),
-    },
-    wheels: Array.isArray(raw.wheels) ? raw.wheels : [],
-    dmxModes: Array.isArray(raw.dmxModes) ? raw.dmxModes : base.dmxModes,
-    previewTest: { ...base.previewTest, ...(raw.previewTest || {}) },
-    thumbnailDataUrl: sanitizeImageDataUrl(raw.thumbnailDataUrl || ''),
-  };
+  const templateId = VALID_TEMPLATES.has(raw?.templateId) ? raw.templateId : 'static_par';
+  const base = createDefaultProject(templateId);
+  const prevVersion = toFiniteNumber(raw?.version, 1, 1, 100);
 
-  for (const w of project.wheels) {
-    if (!Array.isArray(w.slots)) w.slots = [];
-    for (const s of w.slots) {
-      if (s.imageDataUrl) {
-        s.imageDataUrl = sanitizeImageDataUrl(s.imageDataUrl);
-      }
-    }
+  const sanitizedParts = {};
+  for (const [partKey, defPart] of Object.entries(base.models.parts)) {
+    const srcPart = raw?.models?.parts?.[partKey] || {};
+    sanitizedParts[partKey] = {
+      ...defPart,
+      source: srcPart.source === 'custom' ? 'custom' : 'template',
+      templateShape: String(srcPart.templateShape || defPart.templateShape),
+      customGlbBase64: typeof srcPart.customGlbBase64 === 'string' ? srcPart.customGlbBase64 : '',
+      customFileName: String(srcPart.customFileName || ''),
+      originSnap: VALID_ORIGIN_SNAPS.has(srcPart.originSnap) ? srcPart.originSnap : defPart.originSnap,
+      offsetMm: {
+        x: toFiniteNumber(srcPart.offsetMm?.x, 0),
+        y: toFiniteNumber(srcPart.offsetMm?.y, 0),
+        z: toFiniteNumber(srcPart.offsetMm?.z, 0),
+      },
+      rotationDeg: {
+        x: toFiniteNumber(srcPart.rotationDeg?.x, 0),
+        y: toFiniteNumber(srcPart.rotationDeg?.y, 0),
+        z: toFiniteNumber(srcPart.rotationDeg?.z, 0),
+      },
+      customSizeMm: srcPart.customSizeMm
+        ? {
+            x: toFiniteNumber(srcPart.customSizeMm.x, 100, 1),
+            y: toFiniteNumber(srcPart.customSizeMm.y, 100, 1),
+            z: toFiniteNumber(srcPart.customSizeMm.z, 100, 1),
+          }
+        : null,
+      vertexCount: toFiniteNumber(srcPart.vertexCount, 0, 0),
+    };
   }
+
+  const rawModes = Array.isArray(raw?.dmxModes) ? raw.dmxModes : base.dmxModes;
+  const sanitizedModes = rawModes.map((m, mIdx) => ({
+    id: String(m?.id || `mode_${mIdx + 1}`),
+    name: String(m?.name ?? `Mode${mIdx + 1}`),
+    channels: (Array.isArray(m?.channels) ? m.channels : []).map((ch, cIdx) => {
+      const res = Number(ch?.resolution) === 2 ? 2 : 1;
+      const maxDmx = prevVersion < 2 ? 255 : res === 2 ? 65535 : 255;
+      return {
+        id: String(ch?.id || `ch_${mIdx}_${cIdx}`),
+        offset: Math.round(toFiniteNumber(ch?.offset, cIdx + 1, 1, 512)),
+        resolution: res,
+        geometryRole: VALID_GEOM_ROLES.has(ch?.geometryRole) ? ch.geometryRole : 'beam',
+        highlightVal: Math.round(toFiniteNumber(ch?.highlightVal, 0, 0, maxDmx)),
+        master: VALID_MASTERS.has(ch?.master) ? ch.master : 'None',
+        snap: Boolean(ch?.snap),
+        functions: (Array.isArray(ch?.functions) ? ch.functions : []).map((fn, fIdx) => ({
+          id: String(fn?.id || `cf_${cIdx}_${fIdx}`),
+          name: String(fn?.name ?? fn?.attribute ?? 'Func'),
+          attribute: String(fn?.attribute || 'NoFeature'),
+          dmxFrom: Math.round(toFiniteNumber(fn?.dmxFrom, 0, 0, maxDmx)),
+          dmxTo: Math.round(toFiniteNumber(fn?.dmxTo, maxDmx, 0, maxDmx)),
+          defaultVal: Math.round(toFiniteNumber(fn?.defaultVal, 0, 0, maxDmx)),
+          physicalFrom: toFiniteNumber(fn?.physicalFrom, 0),
+          physicalTo: toFiniteNumber(fn?.physicalTo, 1),
+          wheelId: String(fn?.wheelId || ''),
+          autoSplitWheel: Boolean(fn?.autoSplitWheel),
+          channelSets: (Array.isArray(fn?.channelSets) ? fn.channelSets : []).map((cs) => ({
+            name: String(cs?.name ?? ''),
+            dmxFrom: Math.round(toFiniteNumber(cs?.dmxFrom, 0, 0, maxDmx)),
+            ...(cs?.dmxTo != null ? { dmxTo: Math.round(toFiniteNumber(cs.dmxTo, maxDmx, 0, maxDmx)) } : {}),
+            ...(cs?.wheelSlotIndex != null
+              ? { wheelSlotIndex: Math.round(toFiniteNumber(cs.wheelSlotIndex, 1, 1)) }
+              : {}),
+          })),
+        })),
+      };
+    }),
+  }));
+
+  const rawWheels = Array.isArray(raw?.wheels) ? raw.wheels : [];
+  const sanitizedWheels = rawWheels.map((w, wIdx) => ({
+    id: String(w?.id || `wheel_${wIdx + 1}`),
+    name: String(w?.name ?? `Wheel${wIdx + 1}`),
+    type: w?.type === 'gobo' ? 'gobo' : 'color',
+    slots: (Array.isArray(w?.slots) ? w.slots : []).map((s, sIdx) => ({
+      id: String(s?.id || `slot_${wIdx}_${sIdx}`),
+      isOpen: Boolean(s?.isOpen),
+      name: String(s?.name ?? `Slot ${sIdx + 1}`),
+      colorHex: sanitizeHexColor(s?.colorHex, '#ffffff'),
+      imageDataUrl: s?.imageDataUrl ? sanitizeImageDataUrl(s.imageDataUrl) : '',
+      isCustomImage: Boolean(s?.isCustomImage && s?.imageDataUrl),
+    })),
+  }));
+
+  const rawPixelChannels = Array.isArray(raw?.pixelConfig?.pixelChannels)
+    ? raw.pixelConfig.pixelChannels
+    : base.pixelConfig.pixelChannels;
+
+  const project = {
+    version: CURRENT_PROJECT_VERSION,
+    templateId,
+    meta: {
+      manufacturer: String(raw?.meta?.manufacturer ?? base.meta.manufacturer),
+      name: String(raw?.meta?.name ?? base.meta.name),
+      longName: String(raw?.meta?.longName ?? ''),
+      shortName: String(raw?.meta?.shortName ?? ''),
+      description: String(raw?.meta?.description ?? ''),
+      weightKg: toFiniteNumber(raw?.meta?.weightKg, base.meta.weightKg, 0),
+      fixtureTypeId: String(raw?.meta?.fixtureTypeId || base.meta.fixtureTypeId),
+    },
+    dimensionsMm: {
+      x: toFiniteNumber(raw?.dimensionsMm?.x, base.dimensionsMm.x, 1),
+      y: toFiniteNumber(raw?.dimensionsMm?.y, base.dimensionsMm.y, 1),
+      z: toFiniteNumber(raw?.dimensionsMm?.z, base.dimensionsMm.z, 1),
+    },
+    models: { parts: sanitizedParts },
+    beam: {
+      lampType: VALID_LAMP_TYPES.has(raw?.beam?.lampType) ? raw.beam.lampType : base.beam.lampType,
+      beamType: VALID_BEAM_TYPES.has(raw?.beam?.beamType) ? raw.beam.beamType : base.beam.beamType,
+      beamAngle: toFiniteNumber(raw?.beam?.beamAngle, base.beam.beamAngle, 1, 170),
+      fieldAngle: toFiniteNumber(raw?.beam?.fieldAngle, base.beam.fieldAngle, 1, 175),
+      beamRadius: toFiniteNumber(raw?.beam?.beamRadius, base.beam.beamRadius, 2, 500),
+      powerConsumption: toFiniteNumber(raw?.beam?.powerConsumption, base.beam.powerConsumption, 0),
+      luminousFlux: toFiniteNumber(raw?.beam?.luminousFlux, base.beam.luminousFlux, 1),
+      colorTemperature: toFiniteNumber(raw?.beam?.colorTemperature, base.beam.colorTemperature, 1000, 15000),
+    },
+    washConfig: {
+      hasTilt: raw?.washConfig?.hasTilt !== undefined ? Boolean(raw.washConfig.hasTilt) : base.washConfig.hasTilt,
+      pixelMode: Boolean(raw?.washConfig?.pixelMode),
+      lensCount: Math.round(toFiniteNumber(raw?.washConfig?.lensCount, base.washConfig.lensCount, 1, 64)),
+    },
+    pixelConfig: {
+      pixelCount: Math.round(toFiniteNumber(raw?.pixelConfig?.pixelCount, base.pixelConfig.pixelCount, 1, 300)),
+      presetId: String(raw?.pixelConfig?.presetId || base.pixelConfig.presetId),
+      pixelChannels: rawPixelChannels.map((px) => ({
+        attribute: String(px?.attribute || 'Dimmer'),
+        label: String(px?.label || px?.attribute || 'Dimmer'),
+        defaultVal: Math.round(toFiniteNumber(px?.defaultVal, 255, 0, 255)),
+        highlightVal: Math.round(toFiniteNumber(px?.highlightVal, 255, 0, 255)),
+      })),
+    },
+    wheels: sanitizedWheels,
+    dmxModes: sanitizedModes,
+    previewTest: {
+      panDeg: toFiniteNumber(raw?.previewTest?.panDeg, 0, -270, 270),
+      tiltDeg: toFiniteNumber(raw?.previewTest?.tiltDeg, 0, -135, 135),
+      beamColor: sanitizeHexColor(raw?.previewTest?.beamColor, '#ffffff'),
+    },
+    thumbnailDataUrl: sanitizeImageDataUrl(raw?.thumbnailDataUrl || ''),
+  };
 
   // v1 -> v2: 16bit チャンネルの 0..255 表現を 0..65535 へ移行
   if (prevVersion < 2) {
@@ -831,7 +961,6 @@ export function migrateProjectData(raw) {
     }
   }
 
-  project.version = CURRENT_PROJECT_VERSION;
   return project;
 }
 

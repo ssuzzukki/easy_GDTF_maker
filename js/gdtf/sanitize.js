@@ -4,30 +4,68 @@
  */
 
 /**
- * Annex C で許可されている Name 型文字セット（ASCII英数字と一部記号のみ、ピリオド '.' は禁止）
+ * Annex C Table C1 準拠の許可文字判定
+ * - UTF-8 codePoint >= 128（日本語など非ASCII文字、C1制御文字を除く）はすべて許可
+ * - ASCII (0〜127) は Table C1 記載文字のみ許可（! $ & ? , . [ \ ] ^ { | } ~ 等は不可）
  */
-const ALLOWED_NAME_REGEX = /[^A-Za-z0-9 !"#$%&'()*+\-/:;<=>?@_`]/g;
+function isAllowedAnnexCNameCodePoint(cp) {
+  if (cp >= 128) {
+    return cp >= 0xa0;
+  }
+  return (
+    cp === 32 ||
+    cp === 34 ||
+    cp === 35 ||
+    cp === 37 ||
+    (cp >= 39 && cp <= 43) ||
+    cp === 45 ||
+    (cp >= 47 && cp <= 62) ||
+    (cp >= 64 && cp <= 90) ||
+    (cp >= 95 && cp <= 122)
+  );
+}
 
 /**
- * XML の Name 型属性に使える安全な文字列へ変換する
- * - 日本語や禁止記号（'.' など）は '_' に置換するか除去する
+ * XML の Name 型属性に使える安全な文字列へ変換する（GDTF Annex C 準拠）
+ * - 日本語等の UTF-8 文字（>= 128）は保持し、Annex C 禁止の ASCII 記号（'.', '!', '$', '&', '?' 等）を '_' に置換
  * - 空になった場合は fallback を返す
  */
 export function sanitizeGdtfName(input, fallback = 'Item') {
   const raw = String(input ?? '').trim();
-  // 全角英数字を半角へ正規化してから、禁止文字をアンダースコアにする
-  const normalized = raw.normalize('NFKC').replace(ALLOWED_NAME_REGEX, '_');
-  const collapsed = normalized.replace(/_+/g, '_').replace(/^_+|_+$/g, '').trim();
+  let out = '';
+  for (const ch of raw) {
+    const cp = ch.codePointAt(0);
+    out += cp !== undefined && isAllowedAnnexCNameCodePoint(cp) ? ch : '_';
+  }
+  const collapsed = out.replace(/_+/g, '_').replace(/^_+|_+$/g, '').trim();
   return collapsed || fallback;
 }
 
 /**
- * 入力文字列が GDTF Name 型の制約（Annex C）に違反していないか判定する
+ * 入力文字列が GDTF Name 型の制約（Annex C）に違反していないか判定する（ステートレス）
  */
 export function hasInvalidGdtfNameChars(input) {
   const raw = String(input ?? '');
   if (!raw.trim()) return true;
-  return ALLOWED_NAME_REGEX.test(raw);
+  for (const ch of raw) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined || !isAllowedAnnexCNameCodePoint(cp)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * ダウンロードする .gdtf ファイル名向けに OS 禁止文字（/ \ : * ? " < > |）や空白を安全な '_' へ整形する
+ */
+export function sanitizeArchiveFileNamePart(input, fallback = 'Fixture') {
+  const cleaned = String(input ?? '')
+    .trim()
+    .replace(/[\\/:*?"<>|\x00-\x1f\x7f\s]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
 }
 
 /**

@@ -333,6 +333,8 @@ function renderChannelsHtml(channels, wheels, flags) {
 
 function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels) {
   const maxDmx = ch.resolution === 2 ? 65535 : 255;
+  const rangeStart = fIdx === 0 ? 0 : Math.max(0, Math.min(maxDmx, Math.round(fn.dmxFrom ?? 0)));
+  const rangeEnd = getFuncEndDmx(sortedFuncs, fIdx, maxDmx);
   const isWheelAttr = /Color\d|Gobo\d|Prism\d/i.test(fn.attribute || '') || Boolean(fn.wheelId);
   const linkedWheel = wheels.find((w) => w.id === fn.wheelId);
 
@@ -353,7 +355,7 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels) {
         </label>
         <label class="field">
           <span class="field-label">Default</span>
-          <input type="number" min="0" max="${maxDmx}" data-fn-def="${ch.id}:${fn.id}" value="${fn.defaultVal ?? 0}" />
+          <input type="number" min="${rangeStart}" max="${rangeEnd}" title="有効範囲: ${rangeStart}〜${rangeEnd}" data-fn-def="${ch.id}:${fn.id}" value="${fn.defaultVal ?? rangeStart}" />
         </label>
         <label class="field">
           <span class="field-label">物理最小</span>
@@ -366,7 +368,7 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels) {
         <div class="field">
           <span class="field-label">範囲目安</span>
           <span class="mono func-end-label" data-fn-end="${ch.id}:${fn.id}" style="padding: 5px 0; font-size: 11px; color: var(--text-muted);">
-            ${getFuncEndDmx(sortedFuncs, fIdx, maxDmx)} まで
+            ${rangeEnd} まで
           </span>
         </div>
         ${
@@ -908,7 +910,16 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const [chId] = el.getAttribute('data-fn-from').split(':');
       const ch = findCh(chId);
       if (ch) {
+        const maxDmx = ch.resolution === 2 ? 65535 : 255;
         ch.functions.sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+        // 境界変更時に各機能の Default が有効範囲内に収まるよう自動補正
+        ch.functions.forEach((item, idx) => {
+          const rStart = idx === 0 ? 0 : Math.max(0, Math.min(maxDmx, Math.round(item.dmxFrom ?? 0)));
+          const rEnd = getFuncEndDmx(ch.functions, idx, maxDmx);
+          const defVal = Math.round(Number(item.defaultVal ?? rStart));
+          item.defaultVal = Math.max(rStart, Math.min(rEnd, defVal));
+        });
+        actions.onSoftChange();
         actions.rerenderCurrentStep();
       }
     });

@@ -53,36 +53,63 @@ export function generateNumberedGoboDataUrl(numberLabel) {
 }
 
 /**
- * ユーザーがアップロードした画像ファイルを 256x256 透過対応 PNG DataURL へ変換する
+ * ユーザーがアップロードした画像ファイルを 256〜1024px の透過対応 PNG DataURL へ変換する
  */
 export function convertImageFileToGoboPng(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('画像ファイルの読み込みに失敗しました'));
     reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('画像データのデコードに失敗しました'));
-      img.onload = () => {
-        const size = Math.min(1024, Math.max(GOBO_SIZE, Math.min(img.width, img.height) >= 512 ? 512 : GOBO_SIZE));
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result));
-          return;
-        }
-        ctx.clearRect(0, 0, size, size);
-        // アスペクト比を保って中央に収める
-        const scale = Math.min(size / img.width, size / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
-        resolve(canvas.toDataURL('image/png'));
-      };
-      img.src = String(reader.result);
+      renderDataUrlToPng(String(reader.result), 1024, true).then(resolve).catch(reject);
     };
     reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * DataURL（JPEG / WebP / GIF 等を含む）を確実に image/png の DataURL に変換する（GDTF Annex E 準拠）
+ */
+export async function ensurePngDataUrl(dataUrl, maxSize = 1024) {
+  const raw = String(dataUrl ?? '').trim();
+  if (!raw) return '';
+  if (/^data:image\/png;base64,/i.test(raw)) {
+    return raw;
+  }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return raw;
+  }
+  return renderDataUrlToPng(raw, maxSize, false);
+}
+
+function renderDataUrlToPng(srcDataUrl, maxSize = 1024, snapPow2 = false) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('画像データのデコードに失敗しました'));
+    img.onload = () => {
+      const maxDim = Math.max(img.width || GOBO_SIZE, img.height || GOBO_SIZE);
+      const size = snapPow2
+        ? maxDim >= 768
+          ? Math.min(maxSize, 1024)
+          : maxDim >= 384
+            ? 512
+            : GOBO_SIZE
+        : Math.min(maxSize, Math.max(GOBO_SIZE, maxDim));
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(srcDataUrl);
+        return;
+      }
+      ctx.clearRect(0, 0, size, size);
+      const scale = Math.min(size / img.width, size / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.src = srcDataUrl;
   });
 }
 

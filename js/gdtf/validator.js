@@ -23,7 +23,7 @@ export function validateProject(project, totalVertexCount = 0) {
     errors.push('機種名（Name）が未入力です。');
   } else if (hasInvalidGdtfNameChars(project.meta.name)) {
     warnings.push(
-      '機種名（Name）に日本語やピリオド(.)など GDTF Name 制約外の文字が含まれています。書き出し時は自動で英数字 ID に変換されます（表示名は LongName に保持されます）。',
+      '機種名（Name）に ! $ & ? . など GDTF Name 制約（Annex C）外の ASCII 記号が含まれています。書き出し時は "_" へ自動変換されます（日本語はそのまま保持されます）。',
     );
   }
 
@@ -54,14 +54,14 @@ export function validateProject(project, totalVertexCount = 0) {
       warnings.push(`ホイール「${w.name}」にスロットが1つもありません。`);
     }
     if (hasInvalidGdtfNameChars(w.name)) {
-      warnings.push(`ホイール名「${w.name}」の日本語・禁止記号は書き出し時に英数字へ自動変換されます。`);
+      warnings.push(`ホイール名「${w.name}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`);
     }
     const invalidSlots = (w.slots || [])
       .map((s) => s.name)
       .filter((name) => name && hasInvalidGdtfNameChars(name));
     if (invalidSlots.length > 0) {
       warnings.push(
-        `ホイール「${w.name}」のスロット名（${invalidSlots.slice(0, 3).join(', ')}${invalidSlots.length > 3 ? ' 他' : ''}）に含まれる日本語・禁止記号は書き出し時に英数字へ変換されます。`,
+        `ホイール「${w.name}」のスロット名（${invalidSlots.slice(0, 3).join(', ')}${invalidSlots.length > 3 ? ' 他' : ''}）に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`,
       );
     }
   }
@@ -75,7 +75,7 @@ export function validateProject(project, totalVertexCount = 0) {
     if (!mode.name?.trim()) {
       errors.push('名前が空の DMX モードがあります。');
     } else if (hasInvalidGdtfNameChars(mode.name)) {
-      warnings.push(`DMX モード名「${mode.name}」の日本語・禁止記号は書き出し時に英数字へ自動変換されます。`);
+      warnings.push(`DMX モード名「${mode.name}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`);
     }
 
     const usedOffsets = new Map(); // offset -> label
@@ -138,18 +138,30 @@ export function validateProject(project, totalVertexCount = 0) {
         for (let i = 0; i < funcs.length; i += 1) {
           const fn = funcs[i];
           const dmxFromVal = fn.dmxFrom ?? 0;
+          const rangeStart = i === 0 ? 0 : Math.max(0, Math.min(maxDmx, Math.round(dmxFromVal)));
+          const rangeEnd =
+            i + 1 < funcs.length
+              ? Math.max(rangeStart, Math.min(maxDmx, Math.round(funcs[i + 1].dmxFrom ?? maxDmx)) - 1)
+              : maxDmx;
+
           if (dmxFromVal < 0 || dmxFromVal > maxDmx) {
             errors.push(`モード「${mode.name}」CH${start} 内の DMX 開始値 (${dmxFromVal}) が 0〜${maxDmx} の範囲外です。`);
           }
           if (i > 0 && dmxFromVal <= (funcs[i - 1].dmxFrom ?? 0)) {
             errors.push(`モード「${mode.name}」CH${start} 内の機能 DMX 開始値が重複・逆転しています。`);
           }
+          const defVal = Number(fn.defaultVal ?? rangeStart);
+          if (!Number.isFinite(defVal) || defVal < rangeStart || defVal > rangeEnd) {
+            errors.push(
+              `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の Default (${fn.defaultVal}) が機能範囲 (${rangeStart}〜${rangeEnd}) の外です。`,
+            );
+          }
           if (fn.wheelId && !wheelIds.has(fn.wheelId)) {
             errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
           }
           if (fn.name && hasInvalidGdtfNameChars(fn.name)) {
             warnings.push(
-              `モード「${mode.name}」CH${start} の機能名「${fn.name}」に含まれる日本語・禁止記号は書き出し時に英数字へ変換されます。`,
+              `モード「${mode.name}」CH${start} の機能名「${fn.name}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`,
             );
           }
           const invalidCs = (fn.channelSets || [])
@@ -157,7 +169,7 @@ export function validateProject(project, totalVertexCount = 0) {
             .filter((name) => name && hasInvalidGdtfNameChars(name));
           if (invalidCs.length > 0) {
             warnings.push(
-              `モード「${mode.name}」CH${start} のスロット名（${invalidCs.slice(0, 3).join(', ')}）に含まれる日本語・禁止記号は書き出し時に変換されます。`,
+              `モード「${mode.name}」CH${start} のスロット名（${invalidCs.slice(0, 3).join(', ')}）に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`,
             );
           }
         }
@@ -172,8 +184,8 @@ export function validateProject(project, totalVertexCount = 0) {
         errors.push('ピクセル制御モードでは 1ピクセルあたりのチャンネル構成を最低 1ch 設定してください。');
       }
       if (totalPixelCh > 512) {
-        warnings.push(
-          `ピクセル展開後の総チャンネル数が ${totalPixelCh}ch となり、1ユニバース（512ch）を超えています。ピクセル数を減らすか分割運用を検討してください。`,
+        errors.push(
+          `モード「${mode.name}」のピクセル展開後の総チャンネル数が ${totalPixelCh}ch となり、1ユニバース（DMXBreak="1" の上限 512ch）を超えています。ピクセル数を減らすか 1ピクセルの ch 数を減らしてください。`,
         );
       }
     }

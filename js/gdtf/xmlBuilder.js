@@ -198,14 +198,17 @@ export function buildGdtfDescriptionXml(project) {
     });
   }
 
-  // 4. チャンネルごとの実属性決定（同一部位の複数 NoFeature を一意化）＋ 使用全属性・Emitter 収集
+  // 4. チャンネルごとの配置 Geometry 決定（複数 NoFeature は純正 NoFeature + 論理子 Geometry で分離）＋ 属性・Emitter 収集
   const usedAttributes = [];
   const emitterMap = new Map(); // emitterName -> { name, color, dominantWaveLength }
-  const resolvedPrimaryAttrMap = new Map(); // ch -> resolvedPrimaryAttr
+  const resolvedChannelGeomMap = new WeakMap(); // ch -> resolvedGeometryName
+  const extraUnusedGeomsByParent = new Map(); // parentRootGeomName -> Array<unusedGeomName>
 
   for (const mode of project.dmxModes || []) {
+    const modeRootGeom = isPixel ? modeGroupMap.get(mode)?.rootGeomName || geomNames.root : geomNames.root;
     const usedGeomAttrs = new Set();
-    // 先に NoFeature 以外の既使用属性を登録して、連番 NoFeatureN との衝突を防ぐ
+
+    // NoFeature 以外の既使用組み合わせを先に登録
     for (const ch of mode.channels || []) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const rawAttr = sortedFuncs[0]?.attribute || 'NoFeature';
@@ -218,27 +221,36 @@ export function buildGdtfDescriptionXml(project) {
     for (const ch of mode.channels || []) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const rawAttr = sortedFuncs[0]?.attribute || 'NoFeature';
-      const targetGeom = resolveGeomName(ch.geometryRole, mode);
+      let targetGeom = resolveGeomName(ch.geometryRole, mode);
 
-      let resolvedPrimary = rawAttr;
       if (rawAttr === 'NoFeature') {
         if (!usedGeomAttrs.has(`${targetGeom}::NoFeature`)) {
           usedGeomAttrs.add(`${targetGeom}::NoFeature`);
         } else {
-          let n = 2;
-          while (usedGeomAttrs.has(`${targetGeom}::NoFeature${n}`)) {
-            n += 1;
+          // 2つ目以降の未使用チャンネルは独自属性を作らず、論理 Geometry 配下の純正 NoFeature として表現
+          const baseUnusedName = sanitizeGdtfName(`Unused_CH${ch.offset || 1}`, 'Unused');
+          let candidate = baseUnusedName;
+          let suffix = 2;
+          while (usedGeomNames.has(candidate) && usedGeomAttrs.has(`${candidate}::NoFeature`)) {
+            candidate = `${baseUnusedName}_${suffix}`;
+            suffix += 1;
           }
-          resolvedPrimary = `NoFeature${n}`;
-          usedGeomAttrs.add(`${targetGeom}::${resolvedPrimary}`);
+          if (!usedGeomNames.has(candidate)) {
+            usedGeomNames.add(candidate);
+            if (!extraUnusedGeomsByParent.has(modeRootGeom)) {
+              extraUnusedGeomsByParent.set(modeRootGeom, []);
+            }
+            extraUnusedGeomsByParent.get(modeRootGeom).push(candidate);
+          }
+          targetGeom = candidate;
+          usedGeomAttrs.add(`${targetGeom}::NoFeature`);
         }
       }
-      resolvedPrimaryAttrMap.set(ch, resolvedPrimary);
-      usedAttributes.push(resolvedPrimary);
+      resolvedChannelGeomMap.set(ch, targetGeom);
 
       for (const fn of ch.functions || []) {
         if (fn.attribute) {
-          usedAttributes.push(fn.attribute === 'NoFeature' && rawAttr === 'NoFeature' ? resolvedPrimary : fn.attribute);
+          usedAttributes.push(fn.attribute);
           const stdEmitter = getStandardEmitterForAttribute(fn.attribute);
           if (stdEmitter && !emitterMap.has(stdEmitter.name)) {
             emitterMap.set(stdEmitter.name, stdEmitter);
@@ -375,6 +387,11 @@ export function buildGdtfDescriptionXml(project) {
 
   lines.push('    <Geometries>');
   const rootIdentityPos = formatGdtfMatrix(0, 0, 0);
+  const appendExtraUnusedGeoms = (parentName, indent) => {
+    for (const ugName of extraUnusedGeomsByParent.get(parentName) || []) {
+      lines.push(`${indent}<Geometry Name="${escapeXml(ugName)}" Position="${rootIdentityPos}" />`);
+    }
+  };
   if (layout.isMoving) {
     const baseModel = modelEntries.find((m) => m.key === 'base').name;
     const yokeModel = modelEntries.find((m) => m.key === 'yoke').name;
@@ -389,6 +406,7 @@ export function buildGdtfDescriptionXml(project) {
     lines.push(`            <Beam Name="${escapeXml(geomNames.beam)}" Position="${bPos}" ${beamAttrs} />`);
     lines.push('          </Axis>');
     lines.push('        </Axis>');
+    appendExtraUnusedGeoms(geomNames.root, '        ');
     lines.push('      </Geometry>');
   } else if (isPixel && pxLayout) {
     const pixelCount = getEffectivePixelCount(project);
@@ -422,6 +440,7 @@ export function buildGdtfDescriptionXml(project) {
           lines.push('          </GeometryReference>');
         }
         lines.push('        </Axis>');
+        appendExtraUnusedGeoms(grp.rootGeomName, '        ');
         lines.push('      </Geometry>');
       });
     } else {
@@ -439,6 +458,7 @@ export function buildGdtfDescriptionXml(project) {
           lines.push(`          <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
           lines.push('        </GeometryReference>');
         }
+        appendExtraUnusedGeoms(grp.rootGeomName, '        ');
         lines.push('      </Geometry>');
       });
     }
@@ -452,12 +472,14 @@ export function buildGdtfDescriptionXml(project) {
     lines.push(`        <Axis Name="${escapeXml(geomNames.head)}" Model="${escapeXml(headModel)}" Position="${hPos}">`);
     lines.push(`          <Beam Name="${escapeXml(geomNames.beam)}" Position="${bPos}" ${beamAttrs} />`);
     lines.push('        </Axis>');
+    appendExtraUnusedGeoms(geomNames.root, '        ');
     lines.push('      </Geometry>');
   } else {
     const bodyModel = modelEntries.find((m) => m.key === 'body').name;
     const bPos = formatGdtfMatrix(0, 0, layout.beamGdtfPos.z);
     lines.push(`      <Geometry Name="${escapeXml(geomNames.root)}" Model="${escapeXml(bodyModel)}" Position="${rootIdentityPos}">`);
     lines.push(`        <Beam Name="${escapeXml(geomNames.beam)}" Position="${bPos}" ${beamAttrs} />`);
+    appendExtraUnusedGeoms(geomNames.root, '        ');
     lines.push('      </Geometry>');
   }
   lines.push('    </Geometries>');
@@ -473,10 +495,8 @@ export function buildGdtfDescriptionXml(project) {
 
     // 共通チャンネル / 通常チャンネルを出力
     for (const ch of mode.channels || []) {
-      const targetGeom = resolveGeomName(ch.geometryRole, mode);
-      const resolvedAttr = resolvedPrimaryAttrMap.get(ch) || null;
+      const targetGeom = resolvedChannelGeomMap.get(ch) || resolveGeomName(ch.geometryRole, mode);
       emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, {
-        resolvedPrimaryAttr: resolvedAttr,
         dmxBreak: '1',
       });
     }
@@ -540,9 +560,8 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
 
   // DMXFrom 昇順にソートした上で、先頭機能から LogicalChannel の主属性を決定する
   const sortedInputFuncs = [...funcs].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-  const rawPrimaryAttr = sortedInputFuncs[0].attribute || 'NoFeature';
-  const primaryAttr = options.resolvedPrimaryAttr || rawPrimaryAttr;
-  const isReserved = rawPrimaryAttr === 'NoFeature';
+  const primaryAttr = sortedInputFuncs[0].attribute || 'NoFeature';
+  const isReserved = primaryAttr === 'NoFeature';
 
   const usedCfNames = new Set();
   const resolvedFuncs = sortedInputFuncs.map((fn, idx) => ({
@@ -574,8 +593,11 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
     const endDmx = nextStartDmx - 1;
 
     const dmxFromStr = formatDmxValue(startDmx, res);
-    const defaultStr = formatDmxValue(fn.defaultVal ?? startDmx, res);
-    const attrName = fn.attribute === 'NoFeature' && isReserved ? primaryAttr : fn.attribute || primaryAttr;
+    // Default 値は必ず当該 ChannelFunction の有効範囲 [startDmx, endDmx] 内に収める
+    const rawDefault = Number.isFinite(Number(fn.defaultVal)) ? Math.round(Number(fn.defaultVal)) : startDmx;
+    const clampedDefault = Math.max(startDmx, Math.min(endDmx, rawDefault));
+    const defaultStr = formatDmxValue(clampedDefault, res);
+    const attrName = fn.attribute || primaryAttr;
     const stdEmitter = getStandardEmitterForAttribute(attrName);
     const emitterAttr =
       stdEmitter && emitterMap.has(stdEmitter.name) ? ` Emitter="${escapeXml(stdEmitter.name)}"` : '';
