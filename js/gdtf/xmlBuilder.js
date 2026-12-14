@@ -21,6 +21,7 @@ import {
   computePixelModelSizeM,
   getEffectivePixelCount,
   isPixelProject,
+  resolveEffectiveGeometryRole,
 } from './modelBuilder.js';
 
 /**
@@ -129,14 +130,15 @@ export function buildGdtfDescriptionXml(project) {
   }
 
   const resolveGeomName = (role, mode = null) => {
+    const effRole = resolveEffectiveGeometryRole(project, role);
     if (isPixel) {
       const grp = mode && modeGroupMap.get(mode);
-      if (isTiltBar && role === 'head') return grp?.headGeomName || geomNames.head;
+      if (isTiltBar && effRole === 'head') return grp?.headGeomName || geomNames.head;
       return grp?.rootGeomName || geomNames.root;
     }
-    if (role === 'yoke' && geomNames.yoke) return geomNames.yoke;
-    if (role === 'head' && geomNames.head) return geomNames.head;
-    if (role === 'beam') return geomNames.beam;
+    if (effRole === 'yoke' && geomNames.yoke) return geomNames.yoke;
+    if (effRole === 'head' && geomNames.head) return geomNames.head;
+    if (effRole === 'beam') return geomNames.beam;
     return geomNames.root;
   };
 
@@ -201,17 +203,19 @@ export function buildGdtfDescriptionXml(project) {
   // 4. チャンネルごとの配置 Geometry 決定（複数 NoFeature は純正 NoFeature + 論理子 Geometry で分離）＋ 属性・Emitter 収集
   const usedAttributes = [];
   const emitterMap = new Map(); // emitterName -> { name, color, dominantWaveLength }
-  const resolvedChannelGeomMap = new WeakMap(); // ch -> resolvedGeometryName
+  const resolvedGeomByMode = new WeakMap(); // mode -> WeakMap<ch, resolvedGeometryName>
   const extraUnusedGeomsByParent = new Map(); // parentRootGeomName -> Array<unusedGeomName>
 
   for (const mode of project.dmxModes || []) {
+    const modeResolved = new WeakMap();
+    resolvedGeomByMode.set(mode, modeResolved);
     const modeRootGeom = isPixel ? modeGroupMap.get(mode)?.rootGeomName || geomNames.root : geomNames.root;
     const usedGeomAttrs = new Set();
 
     // NoFeature 以外の既使用組み合わせを先に登録
     for (const ch of mode.channels || []) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-      const rawAttr = sortedFuncs[0]?.attribute || 'NoFeature';
+      const rawAttr = sanitizeGdtfName(sortedFuncs[0]?.attribute, 'NoFeature');
       const targetGeom = resolveGeomName(ch.geometryRole, mode);
       if (rawAttr !== 'NoFeature') {
         usedGeomAttrs.add(`${targetGeom}::${rawAttr}`);
@@ -220,7 +224,7 @@ export function buildGdtfDescriptionXml(project) {
 
     for (const ch of mode.channels || []) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-      const rawAttr = sortedFuncs[0]?.attribute || 'NoFeature';
+      const rawAttr = sanitizeGdtfName(sortedFuncs[0]?.attribute, 'NoFeature');
       let targetGeom = resolveGeomName(ch.geometryRole, mode);
 
       if (rawAttr === 'NoFeature') {
@@ -246,12 +250,13 @@ export function buildGdtfDescriptionXml(project) {
           usedGeomAttrs.add(`${targetGeom}::NoFeature`);
         }
       }
-      resolvedChannelGeomMap.set(ch, targetGeom);
+      modeResolved.set(ch, targetGeom);
 
       for (const fn of ch.functions || []) {
         if (fn.attribute) {
-          usedAttributes.push(fn.attribute);
-          const stdEmitter = getStandardEmitterForAttribute(fn.attribute);
+          const safeAttr = sanitizeGdtfName(fn.attribute, 'NoFeature');
+          usedAttributes.push(safeAttr);
+          const stdEmitter = getStandardEmitterForAttribute(safeAttr);
           if (stdEmitter && !emitterMap.has(stdEmitter.name)) {
             emitterMap.set(stdEmitter.name, stdEmitter);
           }
@@ -263,8 +268,9 @@ export function buildGdtfDescriptionXml(project) {
   if (isPixel) {
     for (const pxCh of project.pixelConfig?.pixelChannels || []) {
       if (pxCh.attribute) {
-        usedAttributes.push(pxCh.attribute);
-        const stdEmitter = getStandardEmitterForAttribute(pxCh.attribute);
+        const safePxAttr = sanitizeGdtfName(pxCh.attribute, 'Dimmer');
+        usedAttributes.push(safePxAttr);
+        const stdEmitter = getStandardEmitterForAttribute(safePxAttr);
         if (stdEmitter && !emitterMap.has(stdEmitter.name)) {
           emitterMap.set(stdEmitter.name, stdEmitter);
         }
@@ -494,8 +500,9 @@ export function buildGdtfDescriptionXml(project) {
     lines.push('        <DMXChannels>');
 
     // 共通チャンネル / 通常チャンネルを出力
+    const modeResolved = resolvedGeomByMode.get(mode);
     for (const ch of mode.channels || []) {
-      const targetGeom = resolvedChannelGeomMap.get(ch) || resolveGeomName(ch.geometryRole, mode);
+      const targetGeom = modeResolved?.get(ch) || resolveGeomName(ch.geometryRole, mode);
       emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, {
         dmxBreak: '1',
       });
@@ -560,7 +567,7 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
 
   // DMXFrom 昇順にソートした上で、先頭機能から LogicalChannel の主属性を決定する
   const sortedInputFuncs = [...funcs].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-  const primaryAttr = sortedInputFuncs[0].attribute || 'NoFeature';
+  const primaryAttr = sanitizeGdtfName(sortedInputFuncs[0].attribute, 'NoFeature');
   const isReserved = primaryAttr === 'NoFeature';
 
   const usedCfNames = new Set();
@@ -597,7 +604,7 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
     const rawDefault = Number.isFinite(Number(fn.defaultVal)) ? Math.round(Number(fn.defaultVal)) : startDmx;
     const clampedDefault = Math.max(startDmx, Math.min(endDmx, rawDefault));
     const defaultStr = formatDmxValue(clampedDefault, res);
-    const attrName = fn.attribute || primaryAttr;
+    const attrName = sanitizeGdtfName(fn.attribute, primaryAttr);
     const stdEmitter = getStandardEmitterForAttribute(attrName);
     const emitterAttr =
       stdEmitter && emitterMap.has(stdEmitter.name) ? ` Emitter="${escapeXml(stdEmitter.name)}"` : '';
@@ -648,12 +655,18 @@ function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
   if (rawSets.length === 0) return [];
 
   // 手動指定された ChannelSet を昇順に並べて、先頭ギャップがあれば埋める
+  const maxSlots = linkedWheel?.slots?.length || 0;
   const sorted = [...rawSets]
-    .map((cs) => ({
-      name: sanitizeGdtfName(cs.name, ''),
-      dmxFrom: Math.max(startDmx, Math.min(endDmx, Math.round(cs.dmxFrom ?? startDmx))),
-      wheelSlotIndex: cs.wheelSlotIndex || null,
-    }))
+    .map((cs) => {
+      const rawSlotIdx = Number(cs.wheelSlotIndex);
+      const validSlotIdx =
+        linkedWheel && Number.isInteger(rawSlotIdx) && rawSlotIdx >= 1 && rawSlotIdx <= maxSlots ? rawSlotIdx : null;
+      return {
+        name: sanitizeGdtfName(cs.name, ''),
+        dmxFrom: Math.max(startDmx, Math.min(endDmx, Math.round(cs.dmxFrom ?? startDmx))),
+        wheelSlotIndex: validSlotIdx,
+      };
+    })
     .sort((a, b) => a.dmxFrom - b.dmxFrom);
 
   const result = [];

@@ -7,8 +7,13 @@
 
 import { loadAttributeDictionary } from './gdtf/attributeResolver.js';
 import { buildGdtfDescriptionXml } from './gdtf/xmlBuilder.js';
-import { getEffectivePixelCount, hasTiltAxis, isPixelProject } from './gdtf/modelBuilder.js';
-import { escapeXml } from './gdtf/sanitize.js';
+import {
+  getEffectivePixelCount,
+  hasTiltAxis,
+  isPixelProject,
+  resolveEffectiveGeometryRole,
+} from './gdtf/modelBuilder.js';
+import { escapeXml, sanitizeArchiveFileNamePart } from './gdtf/sanitize.js';
 import {
   createDefaultProject,
   createSamplePreset,
@@ -116,7 +121,7 @@ function bindHeaderControls() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(project.meta.name || 'project').replace(/\s+/g, '_')}.gdtfmaker.json`;
+    a.download = `${sanitizeArchiveFileNamePart(project.meta.name || 'project', 'project')}.gdtfmaker.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
@@ -264,7 +269,9 @@ function onProjectChanged(rebuild3D, { resetTarget = false } = {}) {
 async function refresh3DPreview({ resetTarget = false } = {}) {
   if (!preview3d) return;
   try {
-    totalVertexCount = await preview3d.updateFromProject(project, { resetTarget });
+    const nextCount = await preview3d.updateFromProject(project, { resetTarget });
+    if (nextCount === null || nextCount === undefined) return;
+    totalVertexCount = nextCount;
     if (vertexBadgeEl) {
       vertexBadgeEl.textContent = `頂点数: ${totalVertexCount}`;
       vertexBadgeEl.classList.toggle('warn', totalVertexCount > 1200);
@@ -318,7 +325,7 @@ function refreshInspector() {
       return `
         <tr>
           <td class="mono">${chLabel}</td>
-          <td class="mono">${escapeXml(ch.geometryRole)}</td>
+          <td class="mono">${escapeXml(resolveEffectiveGeometryRole(project, ch.geometryRole))}</td>
           <td>${escapeXml(fnSummary)}</td>
           <td class="mono">${sortedFuncs[0]?.defaultVal ?? 0}</td>
         </tr>

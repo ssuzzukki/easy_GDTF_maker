@@ -6,7 +6,13 @@
 import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
 import { createSimpleChannel, createWheelChannel } from '../state/projectState.js';
 import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
-import { getEffectivePixelCount, hasTiltAxis, isPixelProject, isWashBarProject } from '../gdtf/modelBuilder.js';
+import {
+  getEffectivePixelCount,
+  hasTiltAxis,
+  isPixelProject,
+  isWashBarProject,
+  resolveEffectiveGeometryRole,
+} from '../gdtf/modelBuilder.js';
 import { convertImageFileToGoboPng, generateNumberedGoboDataUrl } from '../gdtf/goboGenerator.js';
 import {
   convertDmx16To8,
@@ -117,7 +123,7 @@ export function renderStep3(container, project, actions) {
         </button>
       </div>
       <div id="channelListHost">
-        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel })}
+        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel }, project)}
       </div>
     </div>
 
@@ -241,7 +247,7 @@ function renderPixelConfigHtml(project, activeMode) {
   `;
 }
 
-function renderChannelsHtml(channels, wheels, flags) {
+function renderChannelsHtml(channels, wheels, flags, project = null) {
   const { isMoving = false, hasTilt = false, isPixel = false } = flags || {};
   if (channels.length === 0) {
     return '<p class="hint-text">チャンネルがまだありません。上の機能パレットから追加してください。</p>';
@@ -255,6 +261,7 @@ function renderChannelsHtml(channels, wheels, flags) {
       const chEnd = res === 2 ? `${ch.offset},${ch.offset + 1}` : `${ch.offset}`;
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const isReserved = sortedFuncs.length === 1 && sortedFuncs[0].attribute === 'NoFeature';
+      const effectiveRole = project ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
       return `
         <div class="dmx-channel-card" data-ch-card="${ch.id}">
           <div class="dmx-channel-head">
@@ -275,27 +282,27 @@ function renderChannelsHtml(channels, wheels, flags) {
                   ${
                     isMoving
                       ? `
-                    <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                    <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>Base (土台)</option>
-                    <option value="yoke" ${ch.geometryRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
-                    <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+                    <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                    <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
+                    <option value="yoke" ${effectiveRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
+                    <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
                       : hasTilt && isPixel
                         ? `
-                    <option value="root" ${ch.geometryRole !== 'head' ? 'selected' : ''}>Base (土台・共通)</option>
-                    <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+                    <option value="root" ${effectiveRole !== 'head' ? 'selected' : ''}>Base (土台・共通)</option>
+                    <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
                         : hasTilt
                           ? `
-                    <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                    <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>Base (土台)</option>
-                    <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+                    <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                    <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
+                    <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
                           : isPixel
                             ? `<option value="root" selected>Body (本体・共通)</option>`
                             : `
-                    <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                    <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>Body (本体)</option>
+                    <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                    <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Body (本体)</option>
                   `
                   }
                 </select>
@@ -425,10 +432,13 @@ function renderManualSlotSets(chId, fn, wheel, maxDmx = 255) {
     <div style="margin-top: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 4px;">
       ${sets
         .map((cs, idx) => {
-          const slotName = wheel.slots[idx]?.name || cs.name || `Slot ${idx + 1}`;
+          const slotIdx = Number(cs.wheelSlotIndex);
+          const resolvedSlot = Number.isInteger(slotIdx) && slotIdx >= 1 ? wheel.slots[slotIdx - 1] : null;
+          const slotName = resolvedSlot?.name || cs.name || `Slot ${slotIdx || idx + 1}`;
+          const displayNum = Number.isInteger(slotIdx) && slotIdx >= 1 ? slotIdx : idx + 1;
           return `
           <label class="inline-label" style="background: var(--input-bg); padding: 3px 6px; border: 1px solid var(--border); justify-content: space-between;">
-            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${idx + 1}. ${escapeXml(slotName)}</span>
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${displayNum}. ${escapeXml(slotName)}</span>
             <input type="number" min="0" max="${maxDmx}" data-cs-from="${chId}:${fn.id}:${idx}" value="${cs.dmxFrom}" style="width: 58px;" />
           </label>
         `;
@@ -490,7 +500,20 @@ function bindWheelEvents(container, project, actions) {
   container.querySelectorAll('[data-del-wheel]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.getAttribute('data-del-wheel'));
-      project.wheels.splice(idx, 1);
+      const [removedWheel] = project.wheels.splice(idx, 1);
+      if (removedWheel) {
+        for (const mode of project.dmxModes || []) {
+          for (const ch of mode.channels || []) {
+            for (const fn of ch.functions || []) {
+              if (fn.wheelId === removedWheel.id) {
+                fn.wheelId = '';
+                fn.autoSplitWheel = false;
+                fn.channelSets = [];
+              }
+            }
+          }
+        }
+      }
       actions.onSoftChange();
       actions.rerenderCurrentStep();
     });
@@ -526,7 +549,26 @@ function bindWheelEvents(container, project, actions) {
   container.querySelectorAll('[data-del-slot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const [wIdx, sIdx] = btn.getAttribute('data-del-slot').split(':').map(Number);
-      project.wheels[wIdx].slots.splice(sIdx, 1);
+      const wheel = project.wheels[wIdx];
+      if (!wheel) return;
+      wheel.slots.splice(sIdx, 1);
+      const deletedSlotNum = sIdx + 1;
+      for (const mode of project.dmxModes || []) {
+        for (const ch of mode.channels || []) {
+          for (const fn of ch.functions || []) {
+            if (fn.wheelId !== wheel.id || !Array.isArray(fn.channelSets)) continue;
+            fn.channelSets = fn.channelSets
+              .filter((cs) => Number(cs.wheelSlotIndex) !== deletedSlotNum)
+              .map((cs) => {
+                const idx = Number(cs.wheelSlotIndex);
+                if (Number.isInteger(idx) && idx > deletedSlotNum) {
+                  return { ...cs, wheelSlotIndex: idx - 1 };
+                }
+                return cs;
+              });
+          }
+        }
+      }
       actions.onSoftChange();
       actions.rerenderCurrentStep();
     });
@@ -644,15 +686,8 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const pItem = FUNCTION_PALETTE.find((x) => x.id === btn.getAttribute('data-palette'));
       if (!pItem) return;
       const nextOffset = getNextFreeOffset(activeMode.channels);
-      const isPixel = isPixelProject(project);
-      const hasTilt = hasTiltAxis(project);
-      let role = pItem.geometryRole;
-      if (isPixel) {
-        role = hasTilt && pItem.geometryRole === 'head' ? 'head' : 'root';
-      } else if (hasTilt && pItem.geometryRole === 'yoke') {
-        role = 'root';
-      }
-      const resolvedAttr = pickNonDuplicateAttribute(activeMode.channels, role, pItem.attribute, actions.showToast);
+      const role = resolveEffectiveGeometryRole(project, pItem.geometryRole);
+      const resolvedAttr = pickNonDuplicateAttribute(project, activeMode.channels, role, pItem.attribute, actions.showToast);
 
       if (pItem.needsWheelKind) {
         const matchedWheel = (project.wheels || []).find((w) => w.type === pItem.needsWheelKind);
@@ -995,7 +1030,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const maxDmx = ch.resolution === 2 ? 65535 : 255;
       const sortedFuncs = [...ch.functions].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const fIdx = sortedFuncs.findIndex((f) => f.id === fn.id);
-      const startDmx = fn.dmxFrom ?? 0;
+      const startDmx = fIdx === 0 ? 0 : Math.max(0, Math.min(maxDmx, Math.round(fn.dmxFrom ?? 0)));
       const endDmx = getFuncEndDmx(sortedFuncs, fIdx, maxDmx);
       const span = Math.max(1, endDmx - startDmx + 1);
       fn.channelSets = wheel.slots.map((s, idx) => ({
@@ -1060,9 +1095,9 @@ function renderAttrSearchResults(container, project, activeMode, actions) {
       const attrName = item.getAttribute('data-pick-attr');
       const nextOffset = getNextFreeOffset(activeMode.channels);
       const isPixel = isPixelProject(project);
-      const hasTilt = hasTiltAxis(project);
-      const role = isPixel ? (hasTilt && attrName === 'Tilt' ? 'head' : 'root') : 'beam';
-      const resolvedAttr = pickNonDuplicateAttribute(activeMode.channels, role, attrName, actions.showToast);
+      const rawRole = attrName === 'Pan' ? 'yoke' : attrName === 'Tilt' ? 'head' : isPixel ? 'root' : 'beam';
+      const role = resolveEffectiveGeometryRole(project, rawRole);
+      const resolvedAttr = pickNonDuplicateAttribute(project, activeMode.channels, role, attrName, actions.showToast);
       activeMode.channels.push(createSimpleChannel(nextOffset, resolvedAttr, role, 1, 0, 0, 0, 1));
       actions.onSoftChange();
       actions.rerenderCurrentStep();
@@ -1071,12 +1106,17 @@ function renderAttrSearchResults(container, project, activeMode, actions) {
 }
 
 /**
- * 同じ部位(role)で同一 Attribute が重複しないように、番号付き属性(例: ColorMacro1 -> ColorMacro2)を自動繰り上げする
+ * 同じ実効部位(role)で同一 Attribute が重複しないように、番号付き属性(例: ColorMacro1 -> ColorMacro2)を自動繰り上げする
  */
-function pickNonDuplicateAttribute(channels, role, baseAttr, showToast) {
+function pickNonDuplicateAttribute(project, channels, role, baseAttr, showToast) {
   if (baseAttr === 'NoFeature') return 'NoFeature';
+  const effectiveTargetRole = resolveEffectiveGeometryRole(project, role);
   const isUsed = (attr) =>
-    channels.some((c) => (c.geometryRole || 'beam') === role && (c.functions?.[0]?.attribute || '') === attr);
+    channels.some((c) => {
+      if (resolveEffectiveGeometryRole(project, c.geometryRole) !== effectiveTargetRole) return false;
+      const sortedFuncs = [...(c.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      return (sortedFuncs[0]?.attribute || '') === attr;
+    });
 
   if (!isUsed(baseAttr)) return baseAttr;
 

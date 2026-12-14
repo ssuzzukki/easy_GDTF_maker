@@ -9,6 +9,7 @@ import {
   computeFixtureLayout,
   computePixelModelSizeM,
   countVertices,
+  disposeObject3D,
   exportObject3DToGlb,
   getEffectivePixelCount,
   isPixelProject,
@@ -47,9 +48,13 @@ export async function buildGdtfPackage(project) {
     ];
     for (const part of partDefs) {
       const obj = await buildPartObject3D(part.config, part.sizeM);
-      totalVertexCount += countVertices(obj);
-      const glbBytes = await exportObject3DToGlb(obj);
-      modelsFolder.file(part.fileName, glbBytes);
+      try {
+        totalVertexCount += countVertices(obj);
+        const glbBytes = await exportObject3DToGlb(obj);
+        modelsFolder.file(part.fileName, glbBytes);
+      } finally {
+        disposeObject3D(obj);
+      }
     }
   } else if (layout.hasTilt) {
     const partDefs = [
@@ -58,18 +63,26 @@ export async function buildGdtfPackage(project) {
     ];
     for (const part of partDefs) {
       const obj = await buildPartObject3D(part.config, part.sizeM, { omitLenses: isPixel, lensCount });
-      totalVertexCount += countVertices(obj);
-      const glbBytes = await exportObject3DToGlb(obj);
-      modelsFolder.file(part.fileName, glbBytes);
+      try {
+        totalVertexCount += countVertices(obj);
+        const glbBytes = await exportObject3DToGlb(obj);
+        modelsFolder.file(part.fileName, glbBytes);
+      } finally {
+        disposeObject3D(obj);
+      }
     }
   } else {
     const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM, {
       omitLenses: isPixel,
       lensCount,
     });
-    totalVertexCount += countVertices(bodyObj);
-    const bodyBytes = await exportObject3DToGlb(bodyObj);
-    modelsFolder.file('body.glb', bodyBytes);
+    try {
+      totalVertexCount += countVertices(bodyObj);
+      const bodyBytes = await exportObject3DToGlb(bodyObj);
+      modelsFolder.file('body.glb', bodyBytes);
+    } finally {
+      disposeObject3D(bodyObj);
+    }
   }
 
   if (isPixel) {
@@ -78,9 +91,13 @@ export async function buildGdtfPackage(project) {
       { source: 'template', templateShape: isWashBar ? 'wash_pixel' : 'box' },
       { x: pxLayout.x, y: pxLayout.y, z: pxLayout.z },
     );
-    totalVertexCount += countVertices(pixelObj);
-    const pixelBytes = await exportObject3DToGlb(pixelObj);
-    modelsFolder.file('pixel.glb', pixelBytes);
+    try {
+      totalVertexCount += countVertices(pixelObj);
+      const pixelBytes = await exportObject3DToGlb(pixelObj);
+      modelsFolder.file('pixel.glb', pixelBytes);
+    } finally {
+      disposeObject3D(pixelObj);
+    }
   }
 
   // 3. ゴボ画像（アップロード画像 または 自動生成番号入りPNG）を wheels/ に格納（Annex E 準拠で必ず PNG 化）

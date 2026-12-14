@@ -3,8 +3,8 @@
  * プロジェクト設定の整合性チェック（日本語エラー / 警告メッセージ生成）
  */
 
-import { hasInvalidGdtfNameChars } from './sanitize.js';
-import { getEffectivePixelCount, hasTiltAxis, isPixelProject } from './modelBuilder.js';
+import { hasInvalidGdtfNameChars, sanitizeGdtfName } from './sanitize.js';
+import { getEffectivePixelCount, isPixelProject, resolveEffectiveGeometryRole } from './modelBuilder.js';
 
 /**
  * プロジェクトを検証し、errors（出力前に修正推奨）と warnings（注意喚起）を返す
@@ -13,7 +13,6 @@ export function validateProject(project, totalVertexCount = 0) {
   const errors = [];
   const warnings = [];
   const isPixel = isPixelProject(project);
-  const hasTilt = hasTiltAxis(project);
 
   // 1. 基本メタデータと Annex C Name 制約
   if (!project.meta?.manufacturer?.trim()) {
@@ -48,7 +47,7 @@ export function validateProject(project, totalVertexCount = 0) {
   }
 
   // 4. ホイールチェック
-  const wheelIds = new Set((project.wheels || []).map((w) => w.id));
+  const wheelMap = new Map((project.wheels || []).map((w) => [w.id, w]));
   for (const w of project.wheels || []) {
     if (!w.slots || w.slots.length === 0) {
       warnings.push(`ホイール「${w.name}」にスロットが1つもありません。`);
@@ -104,22 +103,8 @@ export function validateProject(project, totalVertexCount = 0) {
       if (funcs.length === 0) {
         errors.push(`モード「${mode.name}」の CH${start} に機能が設定されていません。`);
       } else {
-        const primaryAttr = funcs[0].attribute || 'NoFeature';
-        const effectiveRole = isPixel
-          ? hasTilt && ch.geometryRole === 'head'
-            ? 'head'
-            : 'root'
-          : project.templateId === 'moving_head'
-            ? ch.geometryRole || 'beam'
-            : hasTilt
-              ? ch.geometryRole === 'head'
-                ? 'head'
-                : ch.geometryRole === 'beam'
-                  ? 'beam'
-                  : 'root'
-              : ch.geometryRole === 'beam'
-                ? 'beam'
-                : 'root';
+        const primaryAttr = sanitizeGdtfName(funcs[0].attribute, 'NoFeature');
+        const effectiveRole = resolveEffectiveGeometryRole(project, ch.geometryRole);
         const comboKey = `${effectiveRole}::${primaryAttr}`;
         if (primaryAttr !== 'NoFeature') {
           if (usedGeomAttrCombos.has(comboKey)) {
@@ -130,6 +115,16 @@ export function validateProject(project, totalVertexCount = 0) {
           } else {
             usedGeomAttrCombos.set(comboKey, `CH${start}`);
           }
+        }
+        if (primaryAttr === 'Pan' && effectiveRole !== 'yoke') {
+          warnings.push(
+            `モード「${mode.name}」CH${start} の Pan が回転軸 (yoke) 以外の部位 (${effectiveRole}) に割り当てられています（非回転モデルでは Pan 動作しません）。`,
+          );
+        }
+        if (primaryAttr === 'Tilt' && effectiveRole !== 'head') {
+          warnings.push(
+            `モード「${mode.name}」CH${start} の Tilt がチルト軸 (head) 以外の部位 (${effectiveRole}) に割り当てられています（チルトなし構成では Tilt 動作しません）。`,
+          );
         }
 
         if ((funcs[0].dmxFrom ?? 0) !== 0) {
@@ -156,8 +151,30 @@ export function validateProject(project, totalVertexCount = 0) {
               `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の Default (${fn.defaultVal}) が機能範囲 (${rangeStart}〜${rangeEnd}) の外です。`,
             );
           }
-          if (fn.wheelId && !wheelIds.has(fn.wheelId)) {
+          const linkedWheel = fn.wheelId ? wheelMap.get(fn.wheelId) : null;
+          if (fn.wheelId && !linkedWheel) {
             errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
+          }
+          for (const cs of fn.channelSets || []) {
+            if (cs.wheelSlotIndex != null) {
+              const slotIdx = Number(cs.wheelSlotIndex);
+              if (!linkedWheel) {
+                errors.push(
+                  `モード「${mode.name}」CH${start} の ChannelSet「${cs.name || ''}」に WheelSlotIndex (${cs.wheelSlotIndex}) が設定されていますが、連動ホイールが未設定または無効です。`,
+                );
+              } else if (!Number.isInteger(slotIdx) || slotIdx < 1 || slotIdx > linkedWheel.slots.length) {
+                errors.push(
+                  `モード「${mode.name}」CH${start} の ChannelSet「${cs.name || ''}」の WheelSlotIndex (${cs.wheelSlotIndex}) がホイール「${linkedWheel.name}」のスロット範囲 (1〜${linkedWheel.slots.length}) の外です。`,
+                );
+              }
+            }
+          }
+          if (!fn.attribute || !String(fn.attribute).trim()) {
+            errors.push(`モード「${mode.name}」CH${start} の機能「${fn.name || ''}」に Attribute が入力されていません。`);
+          } else if (hasInvalidGdtfNameChars(fn.attribute)) {
+            warnings.push(
+              `モード「${mode.name}」CH${start} の Attribute「${fn.attribute}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`,
+            );
           }
           if (fn.name && hasInvalidGdtfNameChars(fn.name)) {
             warnings.push(

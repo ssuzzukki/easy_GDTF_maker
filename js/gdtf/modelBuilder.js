@@ -39,6 +39,23 @@ export function hasTiltAxis(project) {
   return isWashBarProject(project) && Boolean(project?.washConfig?.hasTilt);
 }
 
+/**
+ * XML・バリデータ・UI・インスペクタ間で一貫した実効 Geometry ロールを返す
+ */
+export function resolveEffectiveGeometryRole(project, rawRole) {
+  const role = rawRole || 'beam';
+  if (isPixelProject(project)) {
+    return hasTiltAxis(project) && role === 'head' ? 'head' : 'root';
+  }
+  if (project?.templateId === 'moving_head') {
+    return role === 'yoke' || role === 'head' || role === 'root' || role === 'beam' ? role : 'beam';
+  }
+  if (hasTiltAxis(project)) {
+    return role === 'head' || role === 'beam' || role === 'root' ? role : 'root';
+  }
+  return role === 'beam' ? 'beam' : 'root';
+}
+
 export function getEffectivePixelCount(project) {
   if (isWashBarProject(project)) {
     return Math.max(1, Math.min(64, Math.round(Number(project?.washConfig?.lensCount) || 8)));
@@ -418,10 +435,122 @@ export function loadGlbFromBase64(base64Str) {
 }
 
 /**
- * 読み込んだカスタムメッシュに「90°回転・リサイズ・原点スナップ・XYZオフセット」を適用する
+ * カスタムGLB取り込み用：禁止されている glTF 拡張を出力しない純粋な MeshStandardMaterial へ正規化する
+ */
+function sanitizeMaterialForGdtf(srcMat) {
+  if (!srcMat) {
+    return new THREE.MeshStandardMaterial({
+      color: 0x808080,
+      roughness: 0.65,
+      metalness: 0.25,
+    });
+  }
+
+  const cleanColor = srcMat.color?.isColor ? srcMat.color.clone() : new THREE.Color(0xcccccc);
+  const emissiveScale = Number.isFinite(srcMat.emissiveIntensity)
+    ? Math.max(0, Math.min(1, srcMat.emissiveIntensity))
+    : 1.0;
+  const cleanEmissive = srcMat.emissive?.isColor
+    ? srcMat.emissive.clone().multiplyScalar(emissiveScale)
+    : new THREE.Color(0x000000);
+
+  const cleanMat = new THREE.MeshStandardMaterial({
+    color: cleanColor,
+    roughness: Number.isFinite(srcMat.roughness) ? Math.max(0, Math.min(1, srcMat.roughness)) : 0.7,
+    metalness: Number.isFinite(srcMat.metalness) ? Math.max(0, Math.min(1, srcMat.metalness)) : 0.1,
+    emissive: cleanEmissive,
+    emissiveIntensity: 1.0, // KHR_materials_emissive_strength 出力抑止のため 1.0 固定
+    opacity: Number.isFinite(srcMat.opacity) ? Math.max(0, Math.min(1, srcMat.opacity)) : 1.0,
+    transparent: Boolean(srcMat.transparent),
+    alphaTest: Number.isFinite(srcMat.alphaTest) ? Math.max(0, Math.min(1, srcMat.alphaTest)) : 0,
+    side: srcMat.side ?? THREE.FrontSide,
+    vertexColors: Boolean(srcMat.vertexColors),
+  });
+
+  // テクスチャは KHR_texture_transform を発生させないよう変換を初期化した上で引き継ぐ
+  const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
+  for (const key of texKeys) {
+    const tex = srcMat[key];
+    if (tex?.isTexture) {
+      const clonedTex = tex.clone();
+      clonedTex.offset.set(0, 0);
+      clonedTex.repeat.set(1, 1);
+      clonedTex.center.set(0, 0);
+      clonedTex.rotation = 0;
+      clonedTex.matrixAutoUpdate = true;
+      cleanMat[key] = clonedTex;
+    }
+  }
+
+  return cleanMat;
+}
+
+function sanitizeGeometryForBake(srcGeom, matrixWorld) {
+  const geom = srcGeom.clone();
+  geom.morphAttributes = {};
+  geom.deleteAttribute('skinIndex');
+  geom.deleteAttribute('skinWeight');
+
+  // GDTF 仕様 ("all vertex attributes are GL_FLOAT") に従い、全頂点属性を非正規化 Float32 へ統一する
+  for (const [attrName, attr] of Object.entries(geom.attributes)) {
+    if (!attr || attr.isInterleavedBufferAttribute || !(attr.array instanceof Float32Array) || attr.normalized) {
+      const itemSize = attr?.itemSize || 0;
+      if (!attr || itemSize < 1) {
+        geom.deleteAttribute(attrName);
+        continue;
+      }
+      const out = new Float32Array(attr.count * itemSize);
+      for (let i = 0; i < attr.count; i += 1) {
+        const base = i * itemSize;
+        out[base] = attr.getX(i);
+        if (itemSize >= 2) out[base + 1] = attr.getY(i);
+        if (itemSize >= 3) out[base + 2] = attr.getZ(i);
+        if (itemSize >= 4) out[base + 3] = attr.getW(i);
+      }
+      geom.setAttribute(attrName, new THREE.Float32BufferAttribute(out, itemSize, false));
+    }
+  }
+
+  geom.applyMatrix4(matrixWorld);
+
+  // 負の拡大率（ミラー反転）を含む行列は面の巻き順を反転させるため、三角形ごとに頂点順を入れ替えて補正する
+  if (matrixWorld.determinant() < 0) {
+    if (geom.index) {
+      const idxAttr = geom.index;
+      for (let i = 0; i + 2 < idxAttr.count; i += 3) {
+        const b = idxAttr.getX(i + 1);
+        const c = idxAttr.getX(i + 2);
+        idxAttr.setX(i + 1, c);
+        idxAttr.setX(i + 2, b);
+      }
+      idxAttr.needsUpdate = true;
+    } else {
+      const posCount = geom.attributes.position?.count || 0;
+      for (const attr of Object.values(geom.attributes)) {
+        const itemSize = attr.itemSize;
+        for (let i = 0; i + 2 < posCount; i += 3) {
+          const bIdx = (i + 1) * itemSize;
+          const cIdx = (i + 2) * itemSize;
+          for (let k = 0; k < itemSize; k += 1) {
+            const tmp = attr.array[bIdx + k];
+            attr.array[bIdx + k] = attr.array[cIdx + k];
+            attr.array[cIdx + k] = tmp;
+          }
+        }
+        attr.needsUpdate = true;
+      }
+    }
+  }
+
+  return geom;
+}
+
+/**
+ * 読み込んだカスタムメッシュに「90°回転・リサイズ・原点スナップ・XYZオフセット」を適用し、
+ * 頂点変換と標準マテリアルを焼き込んで GDTF 準拠（glTF拡張ゼロ）のグループを返す
  */
 export function normalizeCustomMesh(sceneObj, partConfig, targetSizeM) {
-  const root = new THREE.Group();
+  const stagingRoot = new THREE.Group();
   const inner = sceneObj.clone(true);
 
   // 1. ユーザー指定の回転（度 -> ラジアン）
@@ -467,7 +596,46 @@ export function normalizeCustomMesh(sceneObj, partConfig, targetSizeM) {
   scaledWrapper.position.y += mmToMeters(off.z || 0);
   scaledWrapper.position.z += -mmToMeters(off.y || 0);
 
-  root.add(scaledWrapper);
+  stagingRoot.add(scaledWrapper);
+  stagingRoot.updateMatrixWorld(true);
+
+  // 5. 変換行列・InstancedMesh を焼き込み、ライト等の非メッシュ除去とマテリアル正規化を実施
+  const root = new THREE.Group();
+  const matCache = new Map();
+  const getCleanMat = (srcMat) => {
+    if (Array.isArray(srcMat)) {
+      return srcMat.map((m) => getCleanMat(m));
+    }
+    const key = srcMat || '__default__';
+    if (!matCache.has(key)) {
+      matCache.set(key, sanitizeMaterialForGdtf(srcMat));
+    }
+    return matCache.get(key);
+  };
+
+  stagingRoot.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+    const cleanMat = getCleanMat(obj.material);
+
+    if (obj.isInstancedMesh) {
+      const instMat = new THREE.Matrix4();
+      const combinedMat = new THREE.Matrix4();
+      for (let i = 0; i < obj.count; i += 1) {
+        obj.getMatrixAt(i, instMat);
+        combinedMat.multiplyMatrices(obj.matrixWorld, instMat);
+        const mesh = new THREE.Mesh(sanitizeGeometryForBake(obj.geometry, combinedMat), cleanMat);
+        root.add(mesh);
+      }
+      return;
+    }
+
+    const mesh = new THREE.Mesh(sanitizeGeometryForBake(obj.geometry, obj.matrixWorld), cleanMat);
+    if (obj.userData?.isLensMesh) {
+      mesh.userData.isLensMesh = true;
+    }
+    root.add(mesh);
+  });
+
   root.updateMatrixWorld(true);
   return root;
 }
@@ -494,6 +662,45 @@ export async function buildPartObject3D(partConfig, targetSizeM, options = {}) {
     return normalizeCustomMesh(loaded, partConfig, targetSizeM);
   }
   return buildTemplatePartMesh(partConfig?.templateShape || 'box', targetSizeM, options);
+}
+
+const DISPOSABLE_TEXTURE_KEYS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'lightMap',
+  'envMap',
+];
+
+/**
+ * Three.js Object3D 配下のジオメトリ・マテリアル・テクスチャを解放する
+ */
+export function disposeObject3D(object3d) {
+  if (!object3d) return;
+  const disposeMat = (mat) => {
+    if (!mat) return;
+    for (const key of DISPOSABLE_TEXTURE_KEYS) {
+      if (mat[key]?.isTexture) {
+        mat[key].dispose();
+      }
+    }
+    mat.dispose();
+  };
+  object3d.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach(disposeMat);
+      } else {
+        disposeMat(obj.material);
+      }
+    }
+  });
 }
 
 /**
@@ -539,10 +746,32 @@ export function readGlbFile(file) {
         const size = new THREE.Vector3();
         box.getSize(size);
         const vertexCount = countVertices(scene);
+        let hasTextureTransform = false;
+        const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
+        scene.traverse((obj) => {
+          if (!obj.isMesh || !obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            for (const key of texKeys) {
+              const tex = mat?.[key];
+              if (
+                tex?.isTexture &&
+                (tex.offset.x !== 0 ||
+                  tex.offset.y !== 0 ||
+                  tex.repeat.x !== 1 ||
+                  tex.repeat.y !== 1 ||
+                  tex.rotation !== 0)
+              ) {
+                hasTextureTransform = true;
+              }
+            }
+          }
+        });
         resolve({
           base64,
           fileName: file.name,
           vertexCount,
+          hasTextureTransform,
           detectedSizeMm: {
             x: Math.max(10, Math.round(size.x * 1000)),
             y: Math.max(10, Math.round(size.z * 1000)), // Three.js Z -> GDTF Y

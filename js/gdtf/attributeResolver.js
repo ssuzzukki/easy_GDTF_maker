@@ -3,6 +3,8 @@
  * GDTF 標準属性辞書（data/gdtf-attributes.json）の検索・(n)展開・<AttributeDefinitions> 自動構築
  */
 
+import { sanitizeGdtfName } from './sanitize.js';
+
 let cachedAttributes = [];
 
 /**
@@ -80,11 +82,12 @@ export function resolveAttributeMeta(attributeName) {
     }
   }
 
-  // 3. 辞書に無いカスタム属性へのフォールバック
+  // 3. 辞書に無いカスタム属性へのフォールバック（Annex C 準拠へサニタイズ）
+  const safeName = sanitizeGdtfName(target, 'CustomAttr');
   return {
     entry: null,
-    concreteName: target,
-    pretty: target,
+    concreteName: safeName,
+    pretty: safeName,
     feature: 'Control.Control',
     physicalUnit: 'None',
     activationGroup: '',
@@ -134,10 +137,12 @@ export function buildAttributeDefinitionsData(usedAttributeNames) {
   const activationGroupSet = new Set();
   const featureGroupMap = new Map(); // groupName -> Set(featureName)
   const attributes = [];
+  const seenConcreteNames = new Set();
 
   for (const attrName of uniqueNames) {
     const meta = resolveAttributeMeta(attrName);
-    if (!meta) continue;
+    if (!meta || seenConcreteNames.has(meta.concreteName)) continue;
+    seenConcreteNames.add(meta.concreteName);
 
     if (meta.activationGroup) {
       activationGroupSet.add(meta.activationGroup);

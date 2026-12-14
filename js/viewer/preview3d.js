@@ -12,6 +12,7 @@ import {
   computeFixtureLayout,
   computePixelModelSizeM,
   countVertices,
+  disposeObject3D,
   getEffectivePixelCount,
   isPixelProject,
   isWashBarProject,
@@ -108,7 +109,7 @@ export class FixturePreview3D {
    * 現在のプロジェクト状態から 3D メッシュとビームを再構築する
    * @param {object} project
    * @param {{ resetTarget?: boolean }} [options]
-   * @returns {Promise<number>} 合計頂点数
+   * @returns {Promise<number|null>} 合計頂点数（後続更新で中断された場合は null）
    */
   async updateFromProject(project, options = {}) {
     const { resetTarget = false } = options;
@@ -127,7 +128,13 @@ export class FixturePreview3D {
       const baseObj = await buildPartObject3D(project.models?.parts?.base, layout.parts.base.sizeM);
       const yokeObj = await buildPartObject3D(project.models?.parts?.yoke, layout.parts.yoke.sizeM);
       const headObj = await buildPartObject3D(project.models?.parts?.head, layout.parts.head.sizeM);
-      if (buildId !== this.currentBuildId) return totalVertices;
+      if (buildId !== this.currentBuildId) {
+        this.disposeGroup(baseObj);
+        this.disposeGroup(yokeObj);
+        this.disposeGroup(headObj);
+        this.disposeGroup(newGroup);
+        return null;
+      }
 
       totalVertices += countVertices(baseObj) + countVertices(yokeObj) + countVertices(headObj);
 
@@ -156,7 +163,12 @@ export class FixturePreview3D {
       if (layout.hasTilt) {
         const baseObj = await buildPartObject3D(project.models?.parts?.base, layout.parts.base.sizeM, partOpts);
         const headObj = await buildPartObject3D(project.models?.parts?.head, layout.parts.head.sizeM, partOpts);
-        if (buildId !== this.currentBuildId) return totalVertices;
+        if (buildId !== this.currentBuildId) {
+          this.disposeGroup(baseObj);
+          this.disposeGroup(headObj);
+          this.disposeGroup(newGroup);
+          return null;
+        }
 
         totalVertices += countVertices(baseObj) + countVertices(headObj);
         newGroup.add(baseObj);
@@ -169,7 +181,11 @@ export class FixturePreview3D {
         beamTargetParent = newHeadGroup;
       } else {
         const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM, partOpts);
-        if (buildId !== this.currentBuildId) return totalVertices;
+        if (buildId !== this.currentBuildId) {
+          this.disposeGroup(bodyObj);
+          this.disposeGroup(newGroup);
+          return null;
+        }
 
         totalVertices += countVertices(bodyObj);
         this.collectLensMaterials(bodyObj, newBeamMats);
@@ -235,7 +251,11 @@ export class FixturePreview3D {
       }
     } else if (project.templateId === 'led_tape_pixel') {
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
-      if (buildId !== this.currentBuildId) return totalVertices;
+      if (buildId !== this.currentBuildId) {
+        this.disposeGroup(bodyObj);
+        this.disposeGroup(newGroup);
+        return null;
+      }
       totalVertices += countVertices(bodyObj);
       newGroup.add(bodyObj);
 
@@ -257,7 +277,11 @@ export class FixturePreview3D {
       this.disposeGroup(pxTemplate);
     } else {
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
-      if (buildId !== this.currentBuildId) return totalVertices;
+      if (buildId !== this.currentBuildId) {
+        this.disposeGroup(bodyObj);
+        this.disposeGroup(newGroup);
+        return null;
+      }
       totalVertices += countVertices(bodyObj);
       newGroup.add(bodyObj);
 
@@ -407,17 +431,7 @@ export class FixturePreview3D {
   }
 
   disposeGroup(group) {
-    if (!group) return;
-    group.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material.dispose();
-        }
-      }
-    });
+    disposeObject3D(group);
   }
 
   dispose() {

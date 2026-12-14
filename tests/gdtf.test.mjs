@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { register } from 'node:module';
+import { createRequire, register } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from '../vendor/three/three.module.js';
 
@@ -51,9 +51,13 @@ const {
   sanitizeGdtfName,
   sanitizeImageDataUrl,
 } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/sanitize.js')).href);
-const { buildPartObject3D, computeFixtureLayout, exportObject3DToGlb } = await import(
-  pathToFileURL(path.join(repoDir, 'js/gdtf/modelBuilder.js')).href
+const { buildPartObject3D, computeFixtureLayout, exportObject3DToGlb, normalizeCustomMesh, resolveEffectiveGeometryRole } =
+  await import(pathToFileURL(path.join(repoDir, 'js/gdtf/modelBuilder.js')).href);
+const { getStandardEmitterForAttribute, hexToCieXyY, parseHexRgb } = await import(
+  pathToFileURL(path.join(repoDir, 'js/gdtf/color.js')).href
 );
+const { buildGdtfPackage } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/exporter.js')).href);
+const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 
 const attrJson = JSON.parse(fs.readFileSync(path.join(repoDir, 'data/gdtf-attributes.json'), 'utf8'));
 setAttributeDictionary(attrJson.attributes);
@@ -266,4 +270,309 @@ test('Pixel multi-mode keeps Unused_CHn scoped within each mode root Geometry tr
   const m2Block = xml.match(/<DMXMode Name="M2" Geometry="Base_4ch">[\s\S]*?<\/DMXMode>/)?.[0] || '';
   assert.ok(m2Block.includes('Geometry="Unused_CH3_2"'), 'M2 must reference Unused_CH3_2 inside Base_4ch tree');
   assert.ok(!m2Block.includes('Geometry="Unused_CH3"'), 'M2 must not reference Unused_CH3 outside Base_4ch tree');
+});
+
+test('All 5 default templates and 3 sample presets validate cleanly and build XML', () => {
+  for (const tplId of ['static_par', 'moving_head', 'led_tape_single', 'led_tape_pixel', 'led_wash_bar']) {
+    const p = createDefaultProject(tplId);
+    const v = validateProject(p, 150);
+    assert.equal(v.isValid, true, `Default template ${tplId} failed validation: ${v.errors.join('; ')}`);
+    const { xml } = buildGdtfDescriptionXml(p);
+    assert.ok(xml.includes('<GDTF DataVersion="1.2">'), `Default template ${tplId} should output GDTF 1.2 XML`);
+  }
+  for (const sampleId of ['sample_led_par_7ch', 'sample_moving_spot_14ch', 'sample_wash_bar_tilt_pixel']) {
+    const p = createSamplePreset(sampleId);
+    const v = validateProject(p, 200);
+    assert.equal(v.isValid, true, `Sample preset ${sampleId} failed validation: ${v.errors.join('; ')}`);
+    const { xml } = buildGdtfDescriptionXml(p);
+    assert.ok(xml.includes('<DMXModes>'), `Sample preset ${sampleId} should output DMXModes`);
+  }
+});
+
+test('color.js converts sRGB hex codes to CIE xyY and resolves emitters accurately', () => {
+  assert.deepEqual(parseHexRgb('#f0a'), { r: 255, g: 0, b: 170 });
+  assert.deepEqual(parseHexRgb('not-hex'), { r: 255, g: 255, b: 255 });
+
+  const white = hexToCieXyY('#ffffff');
+  assert.equal(white.formatted, '0.3127,0.329,100');
+
+  const black = hexToCieXyY('#000000');
+  assert.equal(black.formatted, '0.3127,0.329,0');
+
+  const red = hexToCieXyY('#ff0000');
+  assert.ok(Math.abs(red.x - 0.64) < 0.002);
+  assert.ok(Math.abs(red.y - 0.33) < 0.002);
+
+  assert.equal(getStandardEmitterForAttribute('ColorAdd_R')?.name, 'Red');
+  assert.equal(getStandardEmitterForAttribute('ColorAdd_UV')?.color, null);
+  assert.equal(getStandardEmitterForAttribute('ColorAdd_UV')?.dominantWaveLength, 365);
+});
+
+test('Custom scene normalization bakes transforms and strips disallowed glTF extensions', async () => {
+  const customScene = new THREE.Group();
+
+  const physMat = new THREE.MeshPhysicalMaterial({
+    color: 0xff2200,
+    emissive: 0x0044ff,
+    emissiveIntensity: 0.25,
+    clearcoat: 1.0,
+    transmission: 0.5,
+  });
+  const unlitMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 1), physMat);
+  customScene.add(boxMesh);
+
+  const instMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), unlitMat, 2);
+  instMesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0, 0));
+  instMesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0, 0.5, 0));
+  customScene.add(instMesh);
+
+  const light = new THREE.SpotLight(0xffffff, 5);
+  customScene.add(light);
+
+  const normalized = normalizeCustomMesh(
+    customScene,
+    { originSnap: 'top', rotationDeg: { x: 0, y: 0, z: 90 }, offsetMm: { x: 0, y: 0, z: 0 } },
+    { x: 0.4, y: 0.2, z: 0.6 },
+  );
+
+  // ライトや非メッシュが除かれ、変換行列が頂点へ焼き込まれていること
+  let meshCount = 0;
+  let hasLightOrInstanced = false;
+  normalized.traverse((obj) => {
+    if (obj.isLight || obj.isInstancedMesh) hasLightOrInstanced = true;
+    if (obj.isMesh) meshCount += 1;
+  });
+  assert.equal(hasLightOrInstanced, false);
+  assert.equal(meshCount, 3, 'Box + 2 expanded instances should produce 3 baked meshes');
+
+  const outBox = new THREE.Box3().setFromObject(normalized);
+  const outSize = new THREE.Vector3();
+  outBox.getSize(outSize);
+  assert.ok(Math.abs(outSize.x - 0.4) < 0.002, `Expected X 0.4m, got ${outSize.x}`);
+  assert.ok(Math.abs(outSize.y - 0.6) < 0.002, `Expected Y(GDTF Z) 0.6m, got ${outSize.y}`);
+  assert.ok(Math.abs(outSize.z - 0.2) < 0.002, `Expected Z(GDTF Y) 0.2m, got ${outSize.z}`);
+  assert.ok(Math.abs(outBox.max.y) < 1e-4, 'originSnap=top should align max.y to 0');
+
+  const glb = await exportObject3DToGlb(normalized);
+  const gltfJson = parseGlbJsonChunk(glb);
+  assert.equal(gltfJson.extensionsUsed, undefined, 'Normalized custom GLB must not emit extensionsUsed');
+  assert.equal(gltfJson.extensionsRequired, undefined, 'Normalized custom GLB must not emit extensionsRequired');
+  for (const mat of gltfJson.materials || []) {
+    assert.equal(mat.extensions, undefined, 'Normalized custom GLB material must not emit extensions');
+  }
+  for (const node of gltfJson.nodes || []) {
+    assert.equal(node.extensions, undefined, 'Normalized custom GLB node must not emit extensions');
+  }
+});
+
+test('WheelSlotIndex out-of-range is flagged by validator and dropped from XML', () => {
+  const p = createSamplePreset('sample_moving_spot_14ch');
+  const chWheel = p.dmxModes[0].channels.find((c) => c.functions.some((f) => f.wheelId));
+  assert.ok(chWheel);
+  chWheel.functions[0].autoSplitWheel = false;
+  chWheel.functions[0].channelSets = [
+    { name: 'Open', dmxFrom: 0, wheelSlotIndex: 1 },
+    { name: 'Dangling', dmxFrom: 128, wheelSlotIndex: 99 },
+  ];
+
+  const v = validateProject(p, 200);
+  assert.equal(v.isValid, false);
+  assert.ok(v.errors.some((e) => e.includes('WheelSlotIndex (99)')));
+
+  const { xml } = buildGdtfDescriptionXml(p);
+  assert.ok(xml.includes('Name="Open" DMXFrom="0/1" WheelSlotIndex="1"'));
+  assert.ok(xml.includes('Name="Dangling" DMXFrom="128/1" />'));
+  assert.ok(!xml.includes('WheelSlotIndex="99"'));
+});
+
+test('resolveEffectiveGeometryRole stays consistent across wash bar toggle modes', () => {
+  const wb = createDefaultProject('led_wash_bar');
+  wb.washConfig = { hasTilt: false, pixelMode: false, lensCount: 8 };
+  assert.equal(resolveEffectiveGeometryRole(wb, 'head'), 'root');
+  assert.equal(resolveEffectiveGeometryRole(wb, 'yoke'), 'root');
+  assert.equal(resolveEffectiveGeometryRole(wb, 'beam'), 'beam');
+
+  wb.washConfig = { hasTilt: true, pixelMode: false, lensCount: 8 };
+  assert.equal(resolveEffectiveGeometryRole(wb, 'head'), 'head');
+  assert.equal(resolveEffectiveGeometryRole(wb, 'yoke'), 'root');
+
+  wb.washConfig = { hasTilt: true, pixelMode: true, lensCount: 8 };
+  assert.equal(resolveEffectiveGeometryRole(wb, 'beam'), 'root');
+  assert.equal(resolveEffectiveGeometryRole(wb, 'head'), 'head');
+});
+
+test('Wash bar keeps Tilt on Head and Dimmer on Beam across option toggles without overwriting geometryRole', () => {
+  const wb = createDefaultProject('led_wash_bar');
+  const tiltCh = wb.dmxModes[0].channels.find((c) => c.functions[0].attribute === 'Tilt');
+  const dimCh = wb.dmxModes[0].channels.find((c) => c.functions[0].attribute === 'Dimmer');
+  assert.equal(tiltCh.geometryRole, 'head');
+  assert.equal(dimCh.geometryRole, 'beam');
+
+  // チルトなし -> チルトありへ戻しても、XML の Geometry="Head" が維持される
+  wb.washConfig.hasTilt = false;
+  assert.equal(resolveEffectiveGeometryRole(wb, tiltCh.geometryRole), 'root');
+  wb.washConfig.hasTilt = true;
+  assert.equal(resolveEffectiveGeometryRole(wb, tiltCh.geometryRole), 'head');
+
+  // ピクセル ON -> OFF へ戻しても Dimmer が Beam へ戻る
+  wb.washConfig.pixelMode = true;
+  assert.equal(resolveEffectiveGeometryRole(wb, dimCh.geometryRole), 'root');
+  wb.washConfig.pixelMode = false;
+  assert.equal(resolveEffectiveGeometryRole(wb, dimCh.geometryRole), 'beam');
+
+  const { xml } = buildGdtfDescriptionXml(wb);
+  assert.match(xml, /InitialFunction="Head_Tilt\.Tilt\.Tilt" Geometry="Head"/);
+  assert.match(xml, /InitialFunction="Beam_Dimmer\.Dimmer\.Dimmer" Geometry="Beam"/);
+});
+
+test('Custom GLB bake converts all vertex attributes to GL_FLOAT and preserves winding on negative scale', async () => {
+  const scene = new THREE.Group();
+
+  // 非float (Uint16 UV / Uint8 Color) + skinIndex/skinWeight を持つメッシュ
+  const geom = new THREE.BoxGeometry(1, 1, 1);
+  const vCount = geom.attributes.position.count;
+  const uvU16 = new Uint16Array(vCount * 2);
+  const colU8 = new Uint8Array(vCount * 4);
+  const skinIdx = new Uint16Array(vCount * 4);
+  const skinW = new Float32Array(vCount * 4);
+  for (let i = 0; i < vCount; i += 1) {
+    uvU16[i * 2] = 32768;
+    uvU16[i * 2 + 1] = 65535;
+    colU8[i * 4] = 255;
+    colU8[i * 4 + 1] = 128;
+    colU8[i * 4 + 2] = 0;
+    colU8[i * 4 + 3] = 255;
+    skinW[i * 4] = 1;
+  }
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvU16, 2, true));
+  geom.setAttribute('color', new THREE.BufferAttribute(colU8, 4, true));
+  geom.setAttribute('skinIndex', new THREE.BufferAttribute(skinIdx, 4, false));
+  geom.setAttribute('skinWeight', new THREE.BufferAttribute(skinW, 4, false));
+
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true });
+
+  // indexed + 負スケール(-1, 1, 1) と non-indexed + 負スケール(-1, 1, 1) の両方を検証
+  const mirroredIndexed = new THREE.Mesh(geom, mat);
+  mirroredIndexed.scale.set(-1, 1, 1);
+  scene.add(mirroredIndexed);
+
+  const mirroredNonIndexed = new THREE.Mesh(geom.toNonIndexed(), mat);
+  mirroredNonIndexed.scale.set(-1, 1, 1);
+  mirroredNonIndexed.position.set(2, 0, 0);
+  scene.add(mirroredNonIndexed);
+
+  const normalized = normalizeCustomMesh(
+    scene,
+    { originSnap: 'center', rotationDeg: { x: 0, y: 0, z: 0 }, offsetMm: { x: 0, y: 0, z: 0 } },
+    { x: 0.6, y: 0.3, z: 0.3 },
+  );
+
+  const glb = await exportObject3DToGlb(normalized);
+  const gltfJson = parseGlbJsonChunk(glb);
+  for (const meshDef of gltfJson.meshes || []) {
+    for (const prim of meshDef.primitives || []) {
+      assert.equal(prim.attributes.JOINTS_0, undefined, 'JOINTS_0 must be stripped');
+      assert.equal(prim.attributes.WEIGHTS_0, undefined, 'WEIGHTS_0 must be stripped');
+      for (const [attrName, accIdx] of Object.entries(prim.attributes)) {
+        const acc = gltfJson.accessors[accIdx];
+        assert.equal(acc.componentType, 5126, `${attrName} accessor must be GL_FLOAT (5126)`);
+        assert.ok(!acc.normalized, `${attrName} float accessor must not set normalized`);
+      }
+    }
+  }
+
+  // GLB を再パースして全三角形の幾何面法線と頂点法線が同じ向き（内積 > 0.99）であることを確認
+  const loader = new GLTFLoader();
+  const parsed = await new Promise((resolve, reject) => loader.parse(glb.buffer, '', resolve, reject));
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const faceN = new THREE.Vector3();
+  const vertN = new THREE.Vector3();
+
+  let checkedTris = 0;
+  parsed.scene.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const pos = obj.geometry.attributes.position;
+    const nrm = obj.geometry.attributes.normal;
+    const idx = obj.geometry.index;
+    const count = idx ? idx.count : pos.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const i0 = idx ? idx.getX(i) : i;
+      const i1 = idx ? idx.getX(i + 1) : i + 1;
+      const i2 = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(pos, i0);
+      b.fromBufferAttribute(pos, i1);
+      c.fromBufferAttribute(pos, i2);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      faceN.crossVectors(ab, ac).normalize();
+      vertN.fromBufferAttribute(nrm, i0).normalize();
+      assert.ok(faceN.dot(vertN) > 0.99, `Triangle winding flipped! dot=${faceN.dot(vertN)}`);
+      checkedTris += 1;
+    }
+  });
+  assert.equal(checkedTris, 24);
+});
+
+test('Custom Attribute names are sanitized per Annex C without breaking InitialFunction paths', () => {
+  const p = createDefaultProject('static_par');
+  p.dmxModes[0].channels[0].functions[0].attribute = 'My.Attr!';
+
+  const v = validateProject(p, 100);
+  assert.equal(v.isValid, true);
+  assert.ok(v.warnings.some((w) => w.includes('Attribute「My.Attr!」')));
+
+  const { xml } = buildGdtfDescriptionXml(p);
+  assert.ok(xml.includes('<Attribute Name="My_Attr"'));
+  assert.ok(xml.includes('<LogicalChannel Attribute="My_Attr"'));
+  assert.ok(xml.includes('InitialFunction="Beam_My_Attr.My_Attr.Dimmer"'));
+  assert.ok(!xml.includes('My.Attr!'));
+
+  p.dmxModes[0].channels[0].functions[0].attribute = '   ';
+  const vEmpty = validateProject(p, 100);
+  assert.equal(vEmpty.isValid, false);
+  assert.ok(vEmpty.errors.some((e) => e.includes('Attribute が入力されていません')));
+});
+
+test('Validator warns when Pan/Tilt channel exists without matching axis role', () => {
+  const wb = createDefaultProject('led_wash_bar');
+  assert.equal(validateProject(wb, 100).warnings.length, 0);
+
+  wb.washConfig.hasTilt = false;
+  const v = validateProject(wb, 100);
+  assert.equal(v.isValid, true);
+  assert.ok(v.warnings.some((w) => w.includes('Tilt') && w.includes('チルト軸')));
+});
+
+test('buildGdtfPackage bundles description.xml and extension-free GLBs via JSZip', async () => {
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+
+  try {
+    const p = createDefaultProject('static_par');
+    p.meta.manufacturer = 'Test/Mfg';
+    p.meta.name = 'Unit:Par*1';
+    const pkg = await buildGdtfPackage(p);
+    assert.equal(pkg.fileName, 'Test_Mfg@Unit_Par_1.gdtf');
+
+    const buf = await pkg.blob.arrayBuffer();
+    const zip = await JSZip.loadAsync(buf);
+    const xmlFile = zip.file('description.xml');
+    const glbFile = zip.file('models/gltf/body.glb');
+    assert.ok(xmlFile, 'description.xml must exist in .gdtf ZIP');
+    assert.ok(glbFile, 'models/gltf/body.glb must exist in .gdtf ZIP');
+
+    const glbBytes = await glbFile.async('uint8array');
+    const gltfJson = parseGlbJsonChunk(glbBytes);
+    assert.equal(gltfJson.extensionsUsed, undefined);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });

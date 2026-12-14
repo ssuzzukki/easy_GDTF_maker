@@ -185,7 +185,7 @@ export function renderStep2(container, project, actions) {
     actions.onGeometryOrDataChange();
   });
 
-  // LEDウォッシャーバー設定
+  // LEDウォッシャーバー設定（ch.geometryRole は保持し、出力・検証・表示側で動的に読み替える）
   container.querySelector('#washHasTilt')?.addEventListener('change', (e) => {
     if (!project.washConfig) project.washConfig = { hasTilt: true, pixelMode: false, lensCount: 8 };
     project.washConfig.hasTilt = e.target.value === 'true';
@@ -252,7 +252,11 @@ export function renderStep2(container, project, actions) {
         cfg.customFileName = info.fileName;
         cfg.vertexCount = info.vertexCount;
         cfg.customSizeMm = { ...info.detectedSizeMm };
-        actions.showToast(`${file.name} を読み込みました（頂点数: ${info.vertexCount}）`);
+        actions.showToast(
+          info.hasTextureTransform
+            ? `${file.name} を読み込みました（頂点数: ${info.vertexCount} ※UV変換はGDTF仕様のため初期化されます）`
+            : `${file.name} を読み込みました（頂点数: ${info.vertexCount}）`,
+        );
         actions.onGeometryOrDataChange();
         actions.rerenderCurrentStep();
       } catch (err) {
@@ -313,13 +317,16 @@ export function renderStep2(container, project, actions) {
   });
 
   // Beam 設定（3D形状に影響する項目のみ 3D プレビューを再構築）
-  const threeDBeamKeys = new Set(['beamType', 'beamAngle', 'beamRadius']);
+  const affects3DPreview = (key) => {
+    if (key === 'beamType' || key === 'beamAngle') return true;
+    return key === 'beamRadius' && !isWashBarProject(project);
+  };
 
   container.querySelectorAll('[data-beam]').forEach((sel) => {
     sel.addEventListener('change', () => {
       const k = sel.getAttribute('data-beam');
       project.beam[k] = sel.value;
-      if (threeDBeamKeys.has(k)) {
+      if (affects3DPreview(k)) {
         actions.onGeometryOrDataChange();
       } else {
         actions.onSoftChange();
@@ -333,7 +340,7 @@ export function renderStep2(container, project, actions) {
       const val = Number(el.value);
       if (Number.isFinite(val)) {
         project.beam[k] = val;
-        if (threeDBeamKeys.has(k)) {
+        if (affects3DPreview(k)) {
           actions.onGeometryOrDataChange();
         } else {
           actions.onSoftChange();

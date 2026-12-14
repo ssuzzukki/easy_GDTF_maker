@@ -105,14 +105,19 @@ export function renderStep1(container, project, actions) {
     });
   });
 
-  // 数値バインド
+  // 数値バインド（寸法のみ 3D プレビューを再構築し、重量・消費電力は軽量更新）
   container.querySelectorAll('[data-num]').forEach((el) => {
     el.addEventListener('input', () => {
-      const path = el.getAttribute('data-num').split('.');
+      const rawPath = el.getAttribute('data-num');
+      const path = rawPath.split('.');
       const val = Number(el.value);
       if (Number.isFinite(val)) {
         setNested(project, path, val);
-        actions.onGeometryOrDataChange();
+        if (rawPath.startsWith('dimensionsMm.')) {
+          actions.onGeometryOrDataChange();
+        } else {
+          actions.onSoftChange();
+        }
       }
     });
   });
