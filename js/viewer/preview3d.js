@@ -23,7 +23,7 @@ export class FixturePreview3D {
   constructor(containerEl) {
     this.containerEl = containerEl;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x101216);
+    this.scene.background = new THREE.Color(0x6d7685);
 
     const w = Math.max(200, containerEl.clientWidth);
     const h = Math.max(200, containerEl.clientHeight);
@@ -61,16 +61,16 @@ export class FixturePreview3D {
     });
 
     // ライティング
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.85));
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
     dirLight.position.set(2, 3, 2);
     this.scene.add(dirLight);
-    const backLight = new THREE.DirectionalLight(0x9fb8e8, 0.45);
+    const backLight = new THREE.DirectionalLight(0xbfd4f5, 0.55);
     backLight.position.set(-2, -1, -2);
     this.scene.add(backLight);
 
     // 天井グリッド（Y=0 取付面）＋ 軸ヘルパー
-    const grid = new THREE.GridHelper(2, 20, 0x3b4454, 0x252a33);
+    const grid = new THREE.GridHelper(2, 20, 0x4b5362, 0x5c6574);
     this.scene.add(grid);
     const axes = new THREE.AxesHelper(0.2);
     this.scene.add(axes);
