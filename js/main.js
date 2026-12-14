@@ -7,6 +7,7 @@
 
 import { loadAttributeDictionary } from './gdtf/attributeResolver.js';
 import { buildGdtfDescriptionXml } from './gdtf/xmlBuilder.js';
+import { getEffectivePixelCount, hasTiltAxis, isPixelProject } from './gdtf/modelBuilder.js';
 import { escapeXml } from './gdtf/sanitize.js';
 import {
   createDefaultProject,
@@ -35,6 +36,8 @@ const stepContentEl = document.getElementById('stepContent');
 const inspectorBodyEl = document.getElementById('inspectorBody');
 const vertexBadgeEl = document.getElementById('vertexBadge');
 const movingTestControlsEl = document.getElementById('movingTestControls');
+const testPanControlEl = document.getElementById('testPanControl');
+const testTiltControlEl = document.getElementById('testTiltControl');
 const toastBarEl = document.getElementById('toastBar');
 
 const actions = {
@@ -276,7 +279,11 @@ async function refresh3DPreview({ resetTarget = false } = {}) {
 
 function syncMovingControlsVisibility() {
   if (!movingTestControlsEl) return;
-  movingTestControlsEl.style.display = project.templateId === 'moving_head' ? 'flex' : 'none';
+  const isMoving = project.templateId === 'moving_head';
+  const tiltEnabled = isMoving || hasTiltAxis(project);
+  movingTestControlsEl.style.display = tiltEnabled ? 'flex' : 'none';
+  if (testPanControlEl) testPanControlEl.style.display = isMoving ? 'inline-flex' : 'none';
+  if (testTiltControlEl) testTiltControlEl.style.display = tiltEnabled ? 'inline-flex' : 'none';
 }
 
 function refreshInspector() {
@@ -320,8 +327,8 @@ function refreshInspector() {
     .join('');
 
   let pixelNote = '';
-  if (project.templateId === 'led_tape_pixel') {
-    const pxCount = project.pixelConfig?.pixelCount || 1;
+  if (isPixelProject(project)) {
+    const pxCount = getEffectivePixelCount(project);
     const pxAttrs = (project.pixelConfig?.pixelChannels || []).map((p) => p.attribute).join(', ');
     pixelNote = `<p class="hint-text" style="margin-top: 6px;">＋ ピクセル部: <strong>${escapeXml(pxAttrs)}</strong> × ${pxCount} ピクセル（自動展開）</p>`;
   }

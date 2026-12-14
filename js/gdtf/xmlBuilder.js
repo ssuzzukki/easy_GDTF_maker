@@ -16,7 +16,12 @@ import {
 } from './sanitize.js';
 import { getStandardEmitterForAttribute, hexToCieXyY } from './color.js';
 import { buildAttributeDefinitionsData } from './attributeResolver.js';
-import { computeFixtureLayout } from './modelBuilder.js';
+import {
+  computeFixtureLayout,
+  computePixelModelSizeM,
+  getEffectivePixelCount,
+  isPixelProject,
+} from './modelBuilder.js';
 
 /**
  * プロジェクト全体から GDTF 1.2 description.xml 文字列と、付随するホイールPNGマッピングを生成する
@@ -24,6 +29,8 @@ import { computeFixtureLayout } from './modelBuilder.js';
  */
 export function buildGdtfDescriptionXml(project) {
   const layout = computeFixtureLayout(project);
+  const isPixel = isPixelProject(project);
+  const isTiltBar = !layout.isMoving && layout.hasTilt;
   const usedModelNames = new Set();
   const usedGeomNames = new Set();
 
@@ -51,6 +58,21 @@ export function buildGdtfDescriptionXml(project) {
       primitiveType: 'Undefined',
       sizeM: layout.parts.head.sizeM,
     });
+  } else if (isTiltBar) {
+    modelEntries.push({
+      key: 'base',
+      name: makeUniqueName('Base', usedModelNames),
+      file: 'base',
+      primitiveType: 'Undefined',
+      sizeM: layout.parts.base.sizeM,
+    });
+    modelEntries.push({
+      key: 'head',
+      name: makeUniqueName('Head', usedModelNames),
+      file: 'head',
+      primitiveType: 'Undefined',
+      sizeM: layout.parts.head.sizeM,
+    });
   } else {
     modelEntries.push({
       key: 'body',
@@ -61,53 +83,56 @@ export function buildGdtfDescriptionXml(project) {
     });
   }
 
-  if (project.templateId === 'led_tape_pixel') {
-    const count = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
-    const pitchM = layout.parts.body.sizeM.x / count;
-    const pixelW = Math.max(0.004, Math.min(pitchM * 0.7, layout.parts.body.sizeM.y));
+  const pxLayout = isPixel ? computePixelModelSizeM(project, layout) : null;
+  if (isPixel && pxLayout) {
     modelEntries.push({
       key: 'pixel',
       name: makeUniqueName('Pixel', usedModelNames),
       file: 'pixel',
       primitiveType: 'Undefined',
-      sizeM: { x: pixelW, y: pixelW, z: Math.max(0.002, layout.parts.body.sizeM.z * 0.25) },
+      sizeM: { x: pxLayout.x, y: pxLayout.y, z: pxLayout.z },
     });
   }
 
   // 2. Geometry 名の確定と役割マッピング
   const geomNames = {
-    root: makeUniqueName(layout.isMoving ? 'Base' : 'Body', usedGeomNames),
+    root: makeUniqueName(layout.isMoving || isTiltBar ? 'Base' : 'Body', usedGeomNames),
     yoke: layout.isMoving ? makeUniqueName('Yoke', usedGeomNames) : null,
-    head: layout.isMoving ? makeUniqueName('Head', usedGeomNames) : null,
-    beam:
-      project.templateId === 'led_tape_pixel'
-        ? makeUniqueName('Pixel', usedGeomNames)
-        : makeUniqueName('Beam', usedGeomNames),
+    head: layout.isMoving || isTiltBar ? makeUniqueName('Head', usedGeomNames) : null,
+    beam: isPixel ? makeUniqueName('Pixel', usedGeomNames) : makeUniqueName('Beam', usedGeomNames),
   };
 
-  // LEDテープ(ピクセル)時はモードごとの共通 ch 数に応じてルート Geometry を分離できるようにマップ化
-  const pixelRootGroups = []; // [{ commonChCount, rootGeomName }]
-  const modeRootGeomMap = new Map(); // mode -> rootGeomName
-  if (project.templateId === 'led_tape_pixel') {
+  // ピクセル制御時はモードごとの共通 ch 数に応じてルート/ヘッド Geometry を分離できるようにマップ化
+  const pixelRootGroups = []; // [{ commonChCount, rootGeomName, headGeomName }]
+  const modeGroupMap = new Map(); // mode -> grp
+  if (isPixel) {
     const groupByCount = new Map();
     for (const mode of project.dmxModes || []) {
       const commonChCount = countModeChannels(mode.channels || []);
-      let rootGeomName = groupByCount.get(commonChCount);
-      if (!rootGeomName) {
-        rootGeomName =
+      let grp = groupByCount.get(commonChCount);
+      if (!grp) {
+        const rootGeomName =
           pixelRootGroups.length === 0
             ? geomNames.root
             : makeUniqueName(`${geomNames.root}_${commonChCount}ch`, usedGeomNames);
-        groupByCount.set(commonChCount, rootGeomName);
-        pixelRootGroups.push({ commonChCount, rootGeomName });
+        const headGeomName = isTiltBar
+          ? pixelRootGroups.length === 0
+            ? geomNames.head
+            : makeUniqueName(`${geomNames.head}_${commonChCount}ch`, usedGeomNames)
+          : null;
+        grp = { commonChCount, rootGeomName, headGeomName };
+        groupByCount.set(commonChCount, grp);
+        pixelRootGroups.push(grp);
       }
-      modeRootGeomMap.set(mode, rootGeomName);
+      modeGroupMap.set(mode, grp);
     }
   }
 
   const resolveGeomName = (role, mode = null) => {
-    if (project.templateId === 'led_tape_pixel') {
-      return (mode && modeRootGeomMap.get(mode)) || geomNames.root;
+    if (isPixel) {
+      const grp = mode && modeGroupMap.get(mode);
+      if (isTiltBar && role === 'head') return grp?.headGeomName || geomNames.head;
+      return grp?.rootGeomName || geomNames.root;
     }
     if (role === 'yoke' && geomNames.yoke) return geomNames.yoke;
     if (role === 'head' && geomNames.head) return geomNames.head;
@@ -223,7 +248,7 @@ export function buildGdtfDescriptionXml(project) {
     }
   }
 
-  if (project.templateId === 'led_tape_pixel') {
+  if (isPixel) {
     for (const pxCh of project.pixelConfig?.pixelChannels || []) {
       if (pxCh.attribute) {
         usedAttributes.push(pxCh.attribute);
@@ -365,32 +390,69 @@ export function buildGdtfDescriptionXml(project) {
     lines.push('          </Axis>');
     lines.push('        </Axis>');
     lines.push('      </Geometry>');
-  } else if (project.templateId === 'led_tape_pixel') {
-    const bodyModel = modelEntries.find((m) => m.key === 'body').name;
+  } else if (isPixel && pxLayout) {
+    const pixelCount = getEffectivePixelCount(project);
     const pixelModel = modelEntries.find((m) => m.key === 'pixel').name;
-    const pixelCount = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
     const pxChCount = Math.max(1, (project.pixelConfig?.pixelChannels || []).length);
-    const totalLenX = layout.parts.body.sizeM.x;
-    const stepX = totalLenX / pixelCount;
-    const pixelZ = -layout.parts.body.sizeM.z;
+    const pixelZ = layout.beamGdtfPos.z;
+    const groups =
+      pixelRootGroups.length > 0
+        ? pixelRootGroups
+        : [{ commonChCount: 0, rootGeomName: geomNames.root, headGeomName: geomNames.head }];
 
     lines.push(`      <Beam Name="${escapeXml(geomNames.beam)}" Model="${escapeXml(pixelModel)}" Position="${rootIdentityPos}" ${beamAttrs} />`);
-    const groups = pixelRootGroups.length > 0 ? pixelRootGroups : [{ commonChCount: 0, rootGeomName: geomNames.root }];
-    groups.forEach((grp, gIdx) => {
-      lines.push(`      <Geometry Name="${escapeXml(grp.rootGeomName)}" Model="${escapeXml(bodyModel)}" Position="${rootIdentityPos}">`);
-      for (let i = 0; i < pixelCount; i += 1) {
-        const pxX = -totalLenX / 2 + stepX * (i + 0.5);
-        const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
-        const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
-        const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
-        lines.push(
-          `        <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
-        );
-        lines.push(`          <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
-        lines.push('        </GeometryReference>');
-      }
-      lines.push('      </Geometry>');
-    });
+
+    if (isTiltBar) {
+      const baseModel = modelEntries.find((m) => m.key === 'base').name;
+      const headModel = modelEntries.find((m) => m.key === 'head').name;
+      const hPos = formatGdtfMatrix(0, 0, layout.parts.head.gdtfPos.z);
+
+      groups.forEach((grp, gIdx) => {
+        lines.push(`      <Geometry Name="${escapeXml(grp.rootGeomName)}" Model="${escapeXml(baseModel)}" Position="${rootIdentityPos}">`);
+        lines.push(`        <Axis Name="${escapeXml(grp.headGeomName)}" Model="${escapeXml(headModel)}" Position="${hPos}">`);
+        for (let i = 0; i < pixelCount; i += 1) {
+          const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
+          const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
+          const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
+          const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
+          lines.push(
+            `          <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
+          );
+          lines.push(`            <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
+          lines.push('          </GeometryReference>');
+        }
+        lines.push('        </Axis>');
+        lines.push('      </Geometry>');
+      });
+    } else {
+      const bodyModel = modelEntries.find((m) => m.key === 'body').name;
+      groups.forEach((grp, gIdx) => {
+        lines.push(`      <Geometry Name="${escapeXml(grp.rootGeomName)}" Model="${escapeXml(bodyModel)}" Position="${rootIdentityPos}">`);
+        for (let i = 0; i < pixelCount; i += 1) {
+          const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
+          const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
+          const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
+          const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
+          lines.push(
+            `        <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
+          );
+          lines.push(`          <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
+          lines.push('        </GeometryReference>');
+        }
+        lines.push('      </Geometry>');
+      });
+    }
+  } else if (isTiltBar) {
+    const baseModel = modelEntries.find((m) => m.key === 'base').name;
+    const headModel = modelEntries.find((m) => m.key === 'head').name;
+    const hPos = formatGdtfMatrix(0, 0, layout.parts.head.gdtfPos.z);
+    const bPos = formatGdtfMatrix(0, 0, layout.beamGdtfPos.z);
+
+    lines.push(`      <Geometry Name="${escapeXml(geomNames.root)}" Model="${escapeXml(baseModel)}" Position="${rootIdentityPos}">`);
+    lines.push(`        <Axis Name="${escapeXml(geomNames.head)}" Model="${escapeXml(headModel)}" Position="${hPos}">`);
+    lines.push(`          <Beam Name="${escapeXml(geomNames.beam)}" Position="${bPos}" ${beamAttrs} />`);
+    lines.push('        </Axis>');
+    lines.push('      </Geometry>');
   } else {
     const bodyModel = modelEntries.find((m) => m.key === 'body').name;
     const bPos = formatGdtfMatrix(0, 0, layout.beamGdtfPos.z);
@@ -405,8 +467,7 @@ export function buildGdtfDescriptionXml(project) {
   lines.push('    <DMXModes>');
   for (const mode of project.dmxModes || []) {
     const safeModeName = makeUniqueName(mode.name || 'Mode', usedModeNames);
-    const modeRootGeom =
-      project.templateId === 'led_tape_pixel' ? modeRootGeomMap.get(mode) || geomNames.root : geomNames.root;
+    const modeRootGeom = isPixel ? modeGroupMap.get(mode)?.rootGeomName || geomNames.root : geomNames.root;
     lines.push(`      <DMXMode Name="${escapeXml(safeModeName)}" Geometry="${escapeXml(modeRootGeom)}">`);
     lines.push('        <DMXChannels>');
 
@@ -421,7 +482,7 @@ export function buildGdtfDescriptionXml(project) {
     }
 
     // ピクセル制御モード時は 1ピクセル分の雛形チャンネルを Geometry="Pixel"（DMXBreak="Overwrite"）で出力
-    if (project.templateId === 'led_tape_pixel') {
+    if (isPixel) {
       const pxChannels = project.pixelConfig?.pixelChannels || [];
       pxChannels.forEach((px, idx) => {
         const tempCh = {

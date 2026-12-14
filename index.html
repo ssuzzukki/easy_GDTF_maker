@@ -29,6 +29,7 @@
           <option value="">-- 選択してください --</option>
           <option value="sample_led_par_7ch">汎用 LED パーライト (7ch)</option>
           <option value="sample_moving_spot_14ch">汎用 ムービングスポット (14ch)</option>
+          <option value="sample_wash_bar_tilt_pixel">汎用 LED ウォッシャーバー (チルト・8ピクセル)</option>
         </select>
       </label>
       <button id="btnSaveJson" type="button" class="btn">プロジェクト保存(.json)</button>
@@ -71,11 +72,11 @@
             <label>テスト発光色: <input id="testBeamColor" type="color" value="#ffffff" /></label>
           </div>
           <div id="movingTestControls" class="moving-test-controls">
-            <label class="slider-inline">
+            <label id="testPanControl" class="slider-inline">
               Pan: <input id="testPanSlider" type="range" min="-270" max="270" value="0" />
               <span id="testPanValue" class="mono">0°</span>
             </label>
-            <label class="slider-inline">
+            <label id="testTiltControl" class="slider-inline">
               Tilt: <input id="testTiltSlider" type="range" min="-135" max="135" value="0" />
               <span id="testTiltValue" class="mono">0°</span>
             </label>

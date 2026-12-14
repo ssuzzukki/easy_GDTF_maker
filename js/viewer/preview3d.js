@@ -6,7 +6,15 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildPartObject3D, computeFixtureLayout, countVertices } from '../gdtf/modelBuilder.js';
+import {
+  buildPartObject3D,
+  computeFixtureLayout,
+  computePixelModelSizeM,
+  countVertices,
+  getEffectivePixelCount,
+  isPixelProject,
+  isWashBarProject,
+} from '../gdtf/modelBuilder.js';
 import { mmToMeters } from '../gdtf/sanitize.js';
 
 export class FixturePreview3D {
@@ -138,6 +146,79 @@ export class FixturePreview3D {
       newYokeGroup.add(newHeadGroup);
       newGroup.add(baseObj);
       newGroup.add(newYokeGroup);
+    } else if (isWashBarProject(project)) {
+      const isPixel = isPixelProject(project);
+      const lensCount = getEffectivePixelCount(project);
+      const partOpts = { omitLenses: isPixel, lensCount };
+      let beamTargetParent = newGroup;
+
+      if (layout.hasTilt) {
+        const baseObj = await buildPartObject3D(project.models?.parts?.base, layout.parts.base.sizeM, partOpts);
+        const headObj = await buildPartObject3D(project.models?.parts?.head, layout.parts.head.sizeM, partOpts);
+        if (buildId !== this.currentBuildId) return totalVertices;
+
+        totalVertices += countVertices(baseObj) + countVertices(headObj);
+        newGroup.add(baseObj);
+
+        newHeadGroup = new THREE.Group();
+        newHeadGroup.position.set(0, layout.parts.head.gdtfPos.z, 0);
+        newHeadGroup.add(headObj);
+        this.collectLensMaterials(headObj, newBeamMats);
+        newGroup.add(newHeadGroup);
+        beamTargetParent = newHeadGroup;
+      } else {
+        const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM, partOpts);
+        if (buildId !== this.currentBuildId) return totalVertices;
+
+        totalVertices += countVertices(bodyObj);
+        this.collectLensMaterials(bodyObj, newBeamMats);
+        newGroup.add(bodyObj);
+      }
+
+      if (isPixel) {
+        const pxLayout = computePixelModelSizeM(project, layout);
+        const lensRadius = Math.max(0.004, Math.min(pxLayout.x, pxLayout.y) * 0.48);
+        const lensGeom = new THREE.CylinderGeometry(lensRadius, lensRadius, pxLayout.z, 8, 1);
+        const lensMat = new THREE.MeshBasicMaterial({ color: beamColor });
+        newBeamMats.push(lensMat);
+
+        const drawCones = project.beam?.beamType !== 'None' && project.beam?.beamType !== 'Glow';
+        let coneGeom = null;
+        let coneMat = null;
+        const coneLen = 0.48;
+        if (drawCones) {
+          const rStart = Math.max(0.004, pxLayout.x * 0.45);
+          const halfAngleRad = THREE.MathUtils.degToRad(Math.min(75, Math.max(2, (project.beam.beamAngle || 15) / 2)));
+          const rEnd = rStart + Math.tan(halfAngleRad) * coneLen;
+          coneGeom = new THREE.CylinderGeometry(rStart, rEnd, coneLen, 12, 1, true);
+          coneMat = new THREE.MeshBasicMaterial({
+            color: beamColor,
+            transparent: true,
+            opacity: Math.max(0.06, 0.24 / Math.sqrt(lensCount)),
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          newBeamMats.push(coneMat);
+        }
+
+        for (let i = 0; i < lensCount; i += 1) {
+          const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
+          const lensMesh = new THREE.Mesh(lensGeom, lensMat);
+          lensMesh.position.set(pxX, layout.beamGdtfPos.z - pxLayout.z / 2, 0);
+          beamTargetParent.add(lensMesh);
+
+          if (coneGeom && coneMat) {
+            const coneMesh = new THREE.Mesh(coneGeom, coneMat);
+            coneMesh.position.set(pxX, layout.beamGdtfPos.z - coneLen / 2, 0);
+            beamTargetParent.add(coneMesh);
+          }
+        }
+        totalVertices += 34; // pixel 1種分のモデル想定頂点
+      } else {
+        const beamPreview = this.createBeamPreviewObject(project.beam, beamColor, newBeamMats);
+        beamPreview.position.set(0, layout.beamGdtfPos.z, 0);
+        beamTargetParent.add(beamPreview);
+      }
     } else if (project.templateId === 'led_tape_pixel') {
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
       if (buildId !== this.currentBuildId) return totalVertices;
@@ -297,6 +378,15 @@ export class FixturePreview3D {
     }
     this.camera.lookAt(target);
     this.controls.update();
+  }
+
+  collectLensMaterials(object3d, matCollector) {
+    if (!object3d) return;
+    object3d.traverse((obj) => {
+      if (obj.isMesh && obj.userData?.isLensMesh && obj.material && !matCollector.includes(obj.material)) {
+        matCollector.push(obj.material);
+      }
+    });
   }
 
   disposeGroup(group) {

@@ -4,13 +4,18 @@
  */
 
 import { escapeXml } from '../gdtf/sanitize.js';
-import { readGlbFile } from '../gdtf/modelBuilder.js';
+import { hasTiltAxis, isWashBarProject, readGlbFile } from '../gdtf/modelBuilder.js';
+import { buildDefaultWashBarChannels } from '../state/projectState.js';
+import { getActiveModeIndex } from './step3DmxWheels.js';
 
 const SHAPE_OPTIONS = [
   { value: 'static_par', label: 'パーライト風（標準）' },
   { value: 'box', label: '箱型（Box）' },
   { value: 'cylinder', label: '円柱（Cylinder）' },
   { value: 'led_tape', label: 'LEDテープ・バー型' },
+  { value: 'wash_bar_body', label: 'LEDウォッシャーバー（固定）' },
+  { value: 'wash_bar_base', label: 'ウォッシャーバー Base' },
+  { value: 'wash_bar_head', label: 'ウォッシャーバー Head' },
   { value: 'moving_base', label: 'ムービング Base' },
   { value: 'moving_yoke', label: 'ムービング Yoke' },
   { value: 'moving_head', label: 'ムービング Head' },
@@ -19,13 +24,22 @@ const SHAPE_OPTIONS = [
 export function renderStep2(container, project, actions) {
   const isMoving = project.templateId === 'moving_head';
   const isPixel = project.templateId === 'led_tape_pixel';
+  const isWashBar = isWashBarProject(project);
+  const hasTilt = hasTiltAxis(project);
+  const washCfg = project.washConfig || { hasTilt: true, pixelMode: false, lensCount: 8 };
+
   const partEntries = isMoving
     ? [
         { key: 'base', title: 'Base（土台）' },
         { key: 'yoke', title: 'Yoke（アーム / Pan軸）' },
         { key: 'head', title: 'Head（ヘッド / Tilt軸）' },
       ]
-    : [{ key: 'body', title: 'Body（灯体本体）' }];
+    : hasTilt
+      ? [
+          { key: 'base', title: 'Base（土台 / アーム）' },
+          { key: 'head', title: 'Head（バー本体 / Tilt軸）' },
+        ]
+      : [{ key: 'body', title: 'Body（灯体本体）' }];
 
   const beam = project.beam;
 
@@ -60,6 +74,40 @@ export function renderStep2(container, project, actions) {
           : ''
       }
     </div>
+
+    ${
+      isWashBar
+        ? `
+      <div class="section-box">
+        <h2 class="section-title">LEDウォッシャーバー構成（チルト・多眼・制御単位）</h2>
+        <div class="form-grid-3">
+          <label class="field">
+            <span class="field-label">チルト可動</span>
+            <select id="washHasTilt">
+              <option value="true" ${washCfg.hasTilt ? 'selected' : ''}>電動チルト付き（Base → Head）</option>
+              <option value="false" ${!washCfg.hasTilt ? 'selected' : ''}>固定バー（チルトなし）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">発光制御モード</span>
+            <select id="washPixelMode">
+              <option value="false" ${!washCfg.pixelMode ? 'selected' : ''}>全体一括発光（シングル Wash）</option>
+              <option value="true" ${washCfg.pixelMode ? 'selected' : ''}>ピクセル個別制御（各レンズ独立）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">レンズ / セル数 (1〜64)</span>
+            <input type="number" min="1" max="64" step="1" id="washLensCount" value="${washCfg.lensCount || 8}" />
+          </label>
+        </div>
+        <div style="margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-sm" id="btnApplyWashDefaultCh">この構成で DMX チャンネルを初期セットし直す</button>
+          <span class="hint-text" style="margin: 0;">チルトやピクセル設定を変えた後、現在のモードを定番チャンネル構成に入れ替えたい場合に使えます。</span>
+        </div>
+      </div>
+    `
+        : ''
+    }
 
     ${partEntries.map((entry) => renderPartCard(entry, project.models.parts[entry.key])).join('')}
 
@@ -135,6 +183,40 @@ export function renderStep2(container, project, actions) {
     const val = Math.max(1, Math.min(300, Math.round(Number(e.target.value) || 1)));
     project.pixelConfig.pixelCount = val;
     actions.onGeometryOrDataChange();
+  });
+
+  // LEDウォッシャーバー設定
+  container.querySelector('#washHasTilt')?.addEventListener('change', (e) => {
+    if (!project.washConfig) project.washConfig = { hasTilt: true, pixelMode: false, lensCount: 8 };
+    project.washConfig.hasTilt = e.target.value === 'true';
+    actions.onGeometryOrDataChange();
+    actions.rerenderCurrentStep();
+  });
+
+  container.querySelector('#washPixelMode')?.addEventListener('change', (e) => {
+    if (!project.washConfig) project.washConfig = { hasTilt: true, pixelMode: false, lensCount: 8 };
+    project.washConfig.pixelMode = e.target.value === 'true';
+    project.pixelConfig.pixelCount = Math.max(1, Math.min(64, Number(project.washConfig.lensCount) || 8));
+    actions.onGeometryOrDataChange();
+    actions.rerenderCurrentStep();
+  });
+
+  container.querySelector('#washLensCount')?.addEventListener('input', (e) => {
+    if (!project.washConfig) project.washConfig = { hasTilt: true, pixelMode: false, lensCount: 8 };
+    const val = Math.max(1, Math.min(64, Math.round(Number(e.target.value) || 1)));
+    project.washConfig.lensCount = val;
+    project.pixelConfig.pixelCount = val;
+    actions.onGeometryOrDataChange();
+  });
+
+  container.querySelector('#btnApplyWashDefaultCh')?.addEventListener('click', () => {
+    if (!project.dmxModes || project.dmxModes.length === 0) return;
+    const modeIdx = Math.min(getActiveModeIndex(), Math.max(0, project.dmxModes.length - 1));
+    const targetMode = project.dmxModes[modeIdx] || project.dmxModes[0];
+    const wCfg = project.washConfig || { hasTilt: true, pixelMode: false, lensCount: 8 };
+    targetMode.channels = buildDefaultWashBarChannels(Boolean(wCfg.hasTilt), Boolean(wCfg.pixelMode));
+    actions.onSoftChange();
+    actions.showToast(`モード「${targetMode.name}」にウォッシャーバー初期チャンネルを設定しました`);
   });
 
   // パーツソース切替（template / custom）

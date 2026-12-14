@@ -4,6 +4,7 @@
  */
 
 import { hasInvalidGdtfNameChars } from './sanitize.js';
+import { getEffectivePixelCount, hasTiltAxis, isPixelProject } from './modelBuilder.js';
 
 /**
  * プロジェクトを検証し、errors（出力前に修正推奨）と warnings（注意喚起）を返す
@@ -11,6 +12,8 @@ import { hasInvalidGdtfNameChars } from './sanitize.js';
 export function validateProject(project, totalVertexCount = 0) {
   const errors = [];
   const warnings = [];
+  const isPixel = isPixelProject(project);
+  const hasTilt = hasTiltAxis(project);
 
   // 1. 基本メタデータと Annex C Name 制約
   if (!project.meta?.manufacturer?.trim()) {
@@ -102,11 +105,18 @@ export function validateProject(project, totalVertexCount = 0) {
         errors.push(`モード「${mode.name}」の CH${start} に機能が設定されていません。`);
       } else {
         const primaryAttr = funcs[0].attribute || 'NoFeature';
-        const effectiveRole =
-          project.templateId === 'led_tape_pixel'
-            ? 'root'
-            : project.templateId === 'moving_head'
-              ? ch.geometryRole || 'beam'
+        const effectiveRole = isPixel
+          ? hasTilt && ch.geometryRole === 'head'
+            ? 'head'
+            : 'root'
+          : project.templateId === 'moving_head'
+            ? ch.geometryRole || 'beam'
+            : hasTilt
+              ? ch.geometryRole === 'head'
+                ? 'head'
+                : ch.geometryRole === 'beam'
+                  ? 'beam'
+                  : 'root'
               : ch.geometryRole === 'beam'
                 ? 'beam'
                 : 'root';
@@ -154,8 +164,8 @@ export function validateProject(project, totalVertexCount = 0) {
       }
     }
 
-    if (project.templateId === 'led_tape_pixel') {
-      const pxCount = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
+    if (isPixel) {
+      const pxCount = getEffectivePixelCount(project);
       const pxChCount = (project.pixelConfig?.pixelChannels || []).length;
       const totalPixelCh = maxCh + pxCount * pxChCount;
       if (pxChCount === 0) {
@@ -163,7 +173,7 @@ export function validateProject(project, totalVertexCount = 0) {
       }
       if (totalPixelCh > 512) {
         warnings.push(
-          `LEDテープの総チャンネル数が ${totalPixelCh}ch となり、1ユニバース（512ch）を超えています。ピクセル数を減らすか分割運用を検討してください。`,
+          `ピクセル展開後の総チャンネル数が ${totalPixelCh}ch となり、1ユニバース（512ch）を超えています。ピクセル数を減らすか分割運用を検討してください。`,
         );
       }
     }

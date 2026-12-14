@@ -6,6 +6,7 @@
 import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
 import { createSimpleChannel, createWheelChannel } from '../state/projectState.js';
 import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
+import { getEffectivePixelCount, hasTiltAxis, isPixelProject, isWashBarProject } from '../gdtf/modelBuilder.js';
 import { convertImageFileToGoboPng, generateNumberedGoboDataUrl } from '../gdtf/goboGenerator.js';
 import {
   convertDmx16To8,
@@ -37,7 +38,9 @@ export function renderStep3(container, project, actions) {
   }
   if (activeModeIndex >= project.dmxModes.length) activeModeIndex = 0;
   const activeMode = project.dmxModes[activeModeIndex];
-  const isPixel = project.templateId === 'led_tape_pixel';
+  const isPixel = isPixelProject(project);
+  const isWashBar = isWashBarProject(project);
+  const hasTilt = hasTiltAxis(project);
   const isMoving = project.templateId === 'moving_head';
 
   container.innerHTML = `
@@ -114,7 +117,7 @@ export function renderStep3(container, project, actions) {
         </button>
       </div>
       <div id="channelListHost">
-        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], isMoving)}
+        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel })}
       </div>
     </div>
 
@@ -205,17 +208,20 @@ function renderWheelsHtml(wheels) {
 
 function renderPixelConfigHtml(project, activeMode) {
   const cfg = project.pixelConfig;
+  const isWashBar = isWashBarProject(project);
+  const pixelCount = getEffectivePixelCount(project);
+  const maxCount = isWashBar ? 64 : 300;
   const commonEnd = getNextFreeOffset(activeMode.channels) - 1;
   const pxChCount = (cfg.pixelChannels || []).length;
-  const totalCh = commonEnd + (cfg.pixelCount || 1) * pxChCount;
+  const totalCh = commonEnd + pixelCount * pxChCount;
 
   return `
     <div class="section-box">
-      <h2 class="section-title">LEDテープ ピクセル展開設定</h2>
+      <h2 class="section-title">${isWashBar ? 'LEDウォッシャーバー ピクセル展開設定' : 'LEDテープ ピクセル展開設定'}</h2>
       <div class="form-grid">
         <label class="field">
-          <span class="field-label">ピクセル数</span>
-          <input type="number" min="1" max="300" id="step3PixelCount" value="${cfg.pixelCount}" />
+          <span class="field-label">${isWashBar ? 'レンズ / セル数' : 'ピクセル数'}</span>
+          <input type="number" min="1" max="${maxCount}" id="step3PixelCount" value="${pixelCount}" />
         </label>
         <label class="field">
           <span class="field-label">1ピクセルあたりのチャンネル構成</span>
@@ -228,14 +234,15 @@ function renderPixelConfigHtml(project, activeMode) {
       </div>
       <p class="hint-text" style="margin-top: 8px;">
         合計チャンネル数: <strong class="mono">${totalCh}ch</strong>
-        （共通 ${commonEnd}ch ＋ ${cfg.pixelCount}ピクセル × ${pxChCount}ch）
+        （共通 ${commonEnd}ch ＋ ${pixelCount}ピクセル × ${pxChCount}ch）
         ${totalCh > 512 ? '<span style="color: #f3c46b;"> ※ 512ch を超えています</span>' : ''}
       </p>
     </div>
   `;
 }
 
-function renderChannelsHtml(channels, wheels, isMoving) {
+function renderChannelsHtml(channels, wheels, flags) {
+  const { isMoving = false, hasTilt = false, isPixel = false } = flags || {};
   if (channels.length === 0) {
     return '<p class="hint-text">チャンネルがまだありません。上の機能パレットから追加してください。</p>';
   }
@@ -265,15 +272,31 @@ function renderChannelsHtml(channels, wheels, isMoving) {
                   ? '<span class="badge">未使用 / 予備 (NoFeature)</span>'
                   : `
                 <select data-ch-geom="${ch.id}" class="select-compact">
-                  <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                  <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>${isMoving ? 'Base (土台)' : 'Body (本体)'}</option>
                   ${
                     isMoving
                       ? `
+                    <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                    <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>Base (土台)</option>
                     <option value="yoke" ${ch.geometryRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
                     <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
-                      : ''
+                      : hasTilt && isPixel
+                        ? `
+                    <option value="root" ${ch.geometryRole !== 'head' ? 'selected' : ''}>Base (土台・共通)</option>
+                    <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+                  `
+                        : hasTilt
+                          ? `
+                    <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                    <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>Base (土台)</option>
+                    <option value="head" ${ch.geometryRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+                  `
+                          : isPixel
+                            ? `<option value="root" selected>Body (本体・共通)</option>`
+                            : `
+                    <option value="beam" ${ch.geometryRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                    <option value="root" ${ch.geometryRole === 'root' ? 'selected' : ''}>Body (本体)</option>
+                  `
                   }
                 </select>
                 <label class="inline-label" title="0〜${maxDmx}">Highlight:
@@ -552,8 +575,14 @@ function bindWheelEvents(container, project, actions) {
 }
 
 function bindPixelEvents(container, project, actions) {
+  const isWashBar = isWashBarProject(project);
+  const maxCount = isWashBar ? 64 : 300;
   container.querySelector('#step3PixelCount')?.addEventListener('input', (e) => {
-    project.pixelConfig.pixelCount = Math.max(1, Math.min(300, Math.round(Number(e.target.value) || 1)));
+    const val = Math.max(1, Math.min(maxCount, Math.round(Number(e.target.value) || 1)));
+    project.pixelConfig.pixelCount = val;
+    if (isWashBar && project.washConfig) {
+      project.washConfig.lensCount = val;
+    }
     actions.onGeometryOrDataChange();
   });
 
@@ -613,7 +642,14 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const pItem = FUNCTION_PALETTE.find((x) => x.id === btn.getAttribute('data-palette'));
       if (!pItem) return;
       const nextOffset = getNextFreeOffset(activeMode.channels);
-      const role = project.templateId === 'led_tape_pixel' ? 'root' : pItem.geometryRole;
+      const isPixel = isPixelProject(project);
+      const hasTilt = hasTiltAxis(project);
+      let role = pItem.geometryRole;
+      if (isPixel) {
+        role = hasTilt && pItem.geometryRole === 'head' ? 'head' : 'root';
+      } else if (hasTilt && pItem.geometryRole === 'yoke') {
+        role = 'root';
+      }
       const resolvedAttr = pickNonDuplicateAttribute(activeMode.channels, role, pItem.attribute, actions.showToast);
 
       if (pItem.needsWheelKind) {
@@ -1012,7 +1048,9 @@ function renderAttrSearchResults(container, project, activeMode, actions) {
     item.addEventListener('click', () => {
       const attrName = item.getAttribute('data-pick-attr');
       const nextOffset = getNextFreeOffset(activeMode.channels);
-      const role = project.templateId === 'led_tape_pixel' ? 'root' : 'beam';
+      const isPixel = isPixelProject(project);
+      const hasTilt = hasTiltAxis(project);
+      const role = isPixel ? (hasTilt && attrName === 'Tilt' ? 'head' : 'root') : 'beam';
       const resolvedAttr = pickNonDuplicateAttribute(activeMode.channels, role, attrName, actions.showToast);
       activeMode.channels.push(createSimpleChannel(nextOffset, resolvedAttr, role, 1, 0, 0, 0, 1));
       actions.onSoftChange();

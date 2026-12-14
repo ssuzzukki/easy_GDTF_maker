@@ -71,6 +71,22 @@ export const FIXTURE_TEMPLATES = [
       colorTemperature: 5500,
     },
   },
+  {
+    id: 'led_wash_bar',
+    label: 'LEDウォッシャーバー（多眼 / チルト対応）',
+    shortDesc: '横長バーに複数レンズが並ぶウォッシャー。チルト可動やピクセル個別制御に対応。',
+    defaultDimensionsMm: { x: 1000, y: 140, z: 180 },
+    defaultBeam: {
+      lampType: 'LED',
+      beamType: 'Wash',
+      beamAngle: 15,
+      fieldAngle: 30,
+      beamRadius: 30,
+      powerConsumption: 180,
+      luminousFlux: 6000,
+      colorTemperature: 6000,
+    },
+  },
 ];
 
 /**
@@ -314,10 +330,16 @@ export const FUNCTION_PALETTE = [
 ];
 
 /**
- * 1ピクセル分の構成プリセット（LEDテープ ピクセル制御用）
+ * 1ピクセル分の構成プリセット（LEDテープ / ウォッシャーバー ピクセル制御用）
  */
 export const PIXEL_CHANNEL_PRESETS = [
   { id: 'rgb', label: 'RGB (3ch)', attributes: ['ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B'] },
   { id: 'rgbw', label: 'RGBW (4ch)', attributes: ['ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B', 'ColorAdd_W'] },
+  { id: 'rgb_dimmer', label: 'Dimmer + RGB (4ch)', attributes: ['Dimmer', 'ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B'] },
+  {
+    id: 'rgbw_dimmer',
+    label: 'Dimmer + RGBW (5ch)',
+    attributes: ['Dimmer', 'ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B', 'ColorAdd_W'],
+  },
   { id: 'dimmer', label: '単色 Dimmer (1ch)', attributes: ['Dimmer'] },
 ];

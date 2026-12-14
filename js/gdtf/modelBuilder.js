@@ -26,10 +26,73 @@ const MOVING_BASE_RATIO = {
 };
 
 /**
+ * テンプレート種別・ピクセル/チルト判定ヘルパー（XML / バリデータ / UI / 3D 共通）
+ */
+export function isWashBarProject(project) {
+  return project?.templateId === 'led_wash_bar';
+}
+
+export function isPixelProject(project) {
+  return project?.templateId === 'led_tape_pixel' || (isWashBarProject(project) && Boolean(project?.washConfig?.pixelMode));
+}
+
+export function hasTiltAxis(project) {
+  return isWashBarProject(project) && Boolean(project?.washConfig?.hasTilt);
+}
+
+export function getEffectivePixelCount(project) {
+  if (isWashBarProject(project)) {
+    return Math.max(1, Math.min(64, Math.round(Number(project?.washConfig?.lensCount) || 8)));
+  }
+  if (project?.templateId === 'led_tape_pixel') {
+    return Math.max(1, Math.min(300, Math.round(Number(project?.pixelConfig?.pixelCount) || 10)));
+  }
+  return 1;
+}
+
+export function computePixelModelSizeM(project, layout) {
+  const bar = layout.hasTilt ? layout.parts.head.sizeM : layout.parts.body.sizeM;
+  const count = getEffectivePixelCount(project);
+  if (isWashBarProject(project)) {
+    const usableLenX = bar.x * 0.92;
+    const pitchM = usableLenX / count;
+    const lensD = Math.max(0.012, Math.min(pitchM * 0.82, bar.y * 0.78));
+    const lensH = Math.max(0.006, Math.min(0.02, bar.z * 0.16));
+    return { x: lensD, y: lensD, z: lensH, usableLenX, pitchM };
+  }
+  const usableLenX = bar.x;
+  const pitchM = bar.x / count;
+  const pixelW = Math.max(0.004, Math.min(pitchM * 0.7, bar.y));
+  return {
+    x: pixelW,
+    y: pixelW,
+    z: Math.max(0.002, bar.z * 0.25),
+    usableLenX,
+    pitchM,
+  };
+}
+
+function addWashLensRow(group, sx, sy, bottomY, lensCount, lensMat) {
+  const n = Math.max(1, Math.min(24, Math.round(lensCount || 8)));
+  const usableX = sx * 0.92;
+  const pitch = usableX / n;
+  const radius = Math.max(0.006, Math.min(pitch * 0.38, sy * 0.36));
+  const lensH = 0.006;
+  const sharedGeom = new THREE.CylinderGeometry(radius, radius, lensH, 8, 1);
+
+  for (let i = 0; i < n; i += 1) {
+    const mesh = new THREE.Mesh(sharedGeom, lensMat);
+    mesh.userData.isLensMesh = true;
+    mesh.position.set(-usableX / 2 + pitch * (i + 0.5), bottomY + lensH / 2, 0);
+    group.add(mesh);
+  }
+}
+
+/**
  * 固定ライト / テープ / パーツ用の基本 Three.js グループを生成する（Three.js Y-up、単位: m）
  * 吊り下げ向き：取付面 Y=0、筐体は -Y 側へ伸び、正面（フロント）は +Z 側
  */
-export function buildTemplatePartMesh(shape, targetSizeM) {
+export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
   const sx = Math.max(0.005, targetSizeM.x);
   const sy = Math.max(0.005, targetSizeM.y); // GDTF Y (奥行) -> Three.js Z
   const sz = Math.max(0.005, targetSizeM.z); // GDTF Z (高さ) -> Three.js Y
@@ -156,6 +219,73 @@ export function buildTemplatePartMesh(shape, targetSizeM) {
     return group;
   }
 
+  if (shape === 'wash_bar_body') {
+    const bracketH = Math.max(0.008, sz * 0.24);
+    const bodyH = Math.max(0.01, sz * 0.76);
+    const bracketW = Math.max(0.02, sx * 0.06);
+    const leftBr = new THREE.Mesh(new THREE.BoxGeometry(bracketW, bracketH, sy * 0.65), accentMat);
+    leftBr.position.set(-sx * 0.42, -bracketH / 2, 0);
+    group.add(leftBr);
+
+    const rightBr = new THREE.Mesh(new THREE.BoxGeometry(bracketW, bracketH, sy * 0.65), accentMat);
+    rightBr.position.set(sx * 0.42, -bracketH / 2, 0);
+    group.add(rightBr);
+
+    const bodyBox = new THREE.Mesh(new THREE.BoxGeometry(sx, bodyH, sy), bodyMat);
+    bodyBox.position.set(0, -bracketH - bodyH / 2, 0);
+    group.add(bodyBox);
+
+    if (!options.omitLenses) {
+      addWashLensRow(group, sx, sy, -sz, options.lensCount || 8, lensMat);
+    }
+    return group;
+  }
+
+  if (shape === 'wash_bar_base') {
+    const topH = Math.max(0.01, sz * 0.32);
+    const armH = Math.max(0.01, sz * 0.68);
+    const armW = Math.max(0.02, sx * 0.045);
+
+    const topBox = new THREE.Mesh(new THREE.BoxGeometry(sx, topH, sy), bodyMat);
+    topBox.position.set(0, -topH / 2, 0);
+    group.add(topBox);
+
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(armW, armH, sy * 0.58), accentMat);
+    leftArm.position.set(-sx / 2 + armW / 2, -topH - armH / 2, 0);
+    group.add(leftArm);
+
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(armW, armH, sy * 0.58), accentMat);
+    rightArm.position.set(sx / 2 - armW / 2, -topH - armH / 2, 0);
+    group.add(rightArm);
+    return group;
+  }
+
+  if (shape === 'wash_bar_head') {
+    const mainH = Math.max(0.01, sz * 0.92);
+    const headBox = new THREE.Mesh(new THREE.BoxGeometry(sx, mainH, sy), bodyMat);
+    headBox.position.set(0, 0, 0);
+    group.add(headBox);
+
+    const finH = Math.max(0.004, sz * 0.08);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(sx * 0.94, finH, sy * 0.72), accentMat);
+    fin.position.set(0, sz * 0.44, 0);
+    group.add(fin);
+
+    if (!options.omitLenses) {
+      addWashLensRow(group, sx, sy, -sz * 0.5, options.lensCount || 8, lensMat);
+    }
+    return group;
+  }
+
+  if (shape === 'wash_pixel') {
+    const r = Math.max(0.004, Math.min(sx, sy) * 0.48);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(r, r, sz, 8, 1), lensMat);
+    lens.userData.isLensMesh = true;
+    lens.position.set(0, -sz / 2, 0);
+    group.add(lens);
+    return group;
+  }
+
   // フォールバック
   const fallback = new THREE.Mesh(new THREE.BoxGeometry(sx, sz, sy), bodyMat);
   fallback.position.set(0, -sz / 2, 0);
@@ -209,9 +339,34 @@ export function computeFixtureLayout(project) {
 
     return {
       isMoving: true,
+      hasTilt: true,
+      isWashBar: false,
       parts: {
         base: { sizeM: resolvedBase, gdtfPos: { x: 0, y: 0, z: 0 } },
         yoke: { sizeM: resolvedYoke, gdtfPos: { x: 0, y: 0, z: yokePosZ } },
+        head: { sizeM: resolvedHead, gdtfPos: { x: 0, y: 0, z: headPosZ } },
+      },
+      beamGdtfPos: { x: 0, y: 0, z: beamPosZ },
+    };
+  }
+
+  if (isWashBarProject(project) && hasTiltAxis(project)) {
+    const baseSize = { x: totalM.x, y: totalM.y * 0.9, z: totalM.z * 0.72 };
+    const headSize = { x: Math.max(0.05, totalM.x * 0.88), y: totalM.y, z: totalM.z * 0.48 };
+    const parts = project.models?.parts || {};
+    const resolvedBase = getCustomOrTemplateSize(parts.base, baseSize);
+    const resolvedHead = getCustomOrTemplateSize(parts.head, headSize);
+
+    const headPosZ =
+      parts.base?.source === 'custom' ? -(resolvedBase.z * 0.82) : -(totalM.z - resolvedHead.z * 0.5);
+    const beamPosZ = -(resolvedHead.z * 0.5);
+
+    return {
+      isMoving: false,
+      hasTilt: true,
+      isWashBar: true,
+      parts: {
+        base: { sizeM: resolvedBase, gdtfPos: { x: 0, y: 0, z: 0 } },
         head: { sizeM: resolvedHead, gdtfPos: { x: 0, y: 0, z: headPosZ } },
       },
       beamGdtfPos: { x: 0, y: 0, z: beamPosZ },
@@ -222,6 +377,8 @@ export function computeFixtureLayout(project) {
   const bodySize = getCustomOrTemplateSize(bodyPart, totalM);
   return {
     isMoving: false,
+    hasTilt: false,
+    isWashBar: isWashBarProject(project),
     parts: {
       body: { sizeM: bodySize, gdtfPos: { x: 0, y: 0, z: 0 } },
     },
@@ -331,12 +488,12 @@ export function countVertices(object3d) {
 /**
  * パーツ設定から Three.js グループを構築する（テンプレートまたはカスタムGLB）
  */
-export async function buildPartObject3D(partConfig, targetSizeM) {
+export async function buildPartObject3D(partConfig, targetSizeM, options = {}) {
   if (partConfig?.source === 'custom' && partConfig.customGlbBase64) {
     const loaded = await loadGlbFromBase64(partConfig.customGlbBase64);
     return normalizeCustomMesh(loaded, partConfig, targetSizeM);
   }
-  return buildTemplatePartMesh(partConfig?.templateShape || 'box', targetSizeM);
+  return buildTemplatePartMesh(partConfig?.templateShape || 'box', targetSizeM, options);
 }
 
 /**

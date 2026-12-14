@@ -27,25 +27,44 @@ export function createDefaultProject(templateId = 'static_par') {
             ? 'MyLedTape'
             : tpl.id === 'led_tape_pixel'
               ? 'MyPixelTape'
-              : 'MyLedPar',
+              : tpl.id === 'led_wash_bar'
+                ? 'MyWashBar'
+                : 'MyLedPar',
       longName: '',
       shortName: '',
       description: '',
-      weightKg: tpl.id === 'moving_head' ? 7.0 : tpl.id === 'static_par' ? 0.4 : 0.3,
+      weightKg: tpl.id === 'moving_head' ? 7.0 : tpl.id === 'led_wash_bar' ? 4.5 : tpl.id === 'static_par' ? 0.4 : 0.3,
       fixtureTypeId: generateUuid(),
     },
     dimensionsMm: { ...tpl.defaultDimensionsMm },
     models: createDefaultModelsConfig(tpl.id),
     beam: { ...tpl.defaultBeam },
-    pixelConfig: {
-      pixelCount: 10,
-      presetId: 'rgb',
-      pixelChannels: [
-        { attribute: 'ColorAdd_R', label: 'Red', defaultVal: 255, highlightVal: 255 },
-        { attribute: 'ColorAdd_G', label: 'Green', defaultVal: 255, highlightVal: 255 },
-        { attribute: 'ColorAdd_B', label: 'Blue', defaultVal: 255, highlightVal: 255 },
-      ],
+    washConfig: {
+      hasTilt: true,
+      pixelMode: false,
+      lensCount: 8,
     },
+    pixelConfig:
+      tpl.id === 'led_wash_bar'
+        ? {
+            pixelCount: 8,
+            presetId: 'rgbw',
+            pixelChannels: [
+              { attribute: 'ColorAdd_R', label: 'Red', defaultVal: 255, highlightVal: 255 },
+              { attribute: 'ColorAdd_G', label: 'Green', defaultVal: 255, highlightVal: 255 },
+              { attribute: 'ColorAdd_B', label: 'Blue', defaultVal: 255, highlightVal: 255 },
+              { attribute: 'ColorAdd_W', label: 'White', defaultVal: 0, highlightVal: 255 },
+            ],
+          }
+        : {
+            pixelCount: 10,
+            presetId: 'rgb',
+            pixelChannels: [
+              { attribute: 'ColorAdd_R', label: 'Red', defaultVal: 255, highlightVal: 255 },
+              { attribute: 'ColorAdd_G', label: 'Green', defaultVal: 255, highlightVal: 255 },
+              { attribute: 'ColorAdd_B', label: 'Blue', defaultVal: 255, highlightVal: 255 },
+            ],
+          },
     wheels: createDefaultWheels(tpl.id),
     dmxModes: createDefaultDmxModes(tpl.id),
     previewTest: {
@@ -69,6 +88,15 @@ function createDefaultModelsConfig(templateId) {
         base: createPartModelConfig('moving_base'),
         yoke: createPartModelConfig('moving_yoke'),
         head: createPartModelConfig('moving_head'),
+      },
+    };
+  }
+  if (templateId === 'led_wash_bar') {
+    return {
+      parts: {
+        base: createPartModelConfig('wash_bar_base'),
+        head: createPartModelConfig('wash_bar_head'),
+        body: createPartModelConfig('wash_bar_body'),
       },
     };
   }
@@ -153,6 +181,16 @@ function createDefaultDmxModes(templateId) {
     ];
   }
 
+  if (templateId === 'led_wash_bar') {
+    return [
+      {
+        id: 'mode_1',
+        name: 'WashStandard',
+        channels: buildDefaultWashBarChannels(true, false),
+      },
+    ];
+  }
+
   // static_par & led_tape_single
   return [
     {
@@ -166,6 +204,40 @@ function createDefaultDmxModes(templateId) {
       ],
     },
   ];
+}
+
+export function buildDefaultWashBarChannels(hasTilt = true, pixelMode = false) {
+  const channels = [];
+  let offset = 1;
+
+  if (hasTilt) {
+    channels.push(createSimpleChannel(offset, 'Tilt', 'head', 2, 32768, 32768, -110, 110));
+    offset += 2;
+  }
+
+  if (pixelMode) {
+    channels.push(createSimpleChannel(offset, 'Dimmer', 'root', 1, 0, 255, 0, 1, 'Grand'));
+    offset += 1;
+    channels.push(createSimpleChannel(offset, 'Shutter1Strobe', 'root', 1, 0, 0, 0, 20));
+    offset += 1;
+    channels.push(createSimpleChannel(offset, 'Zoom', 'root', 1, 128, 128, 8, 45));
+    return channels;
+  }
+
+  channels.push(createSimpleChannel(offset, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'));
+  offset += 1;
+  channels.push(createSimpleChannel(offset, 'Shutter1Strobe', 'beam', 1, 0, 0, 0, 20));
+  offset += 1;
+  channels.push(createSimpleChannel(offset, 'ColorAdd_R', 'beam', 1, 255, 255, 0, 1));
+  offset += 1;
+  channels.push(createSimpleChannel(offset, 'ColorAdd_G', 'beam', 1, 255, 255, 0, 1));
+  offset += 1;
+  channels.push(createSimpleChannel(offset, 'ColorAdd_B', 'beam', 1, 255, 255, 0, 1));
+  offset += 1;
+  channels.push(createSimpleChannel(offset, 'ColorAdd_W', 'beam', 1, 0, 255, 0, 1));
+  offset += 1;
+  channels.push(createSimpleChannel(offset, 'Zoom', 'beam', 1, 128, 128, 8, 45));
+  return channels;
 }
 
 export function createSimpleChannel(
@@ -659,6 +731,45 @@ export function createSamplePreset(sampleId) {
     return p;
   }
 
+  if (sampleId === 'sample_wash_bar_tilt_pixel') {
+    const p = createDefaultProject('led_wash_bar');
+    p.meta.manufacturer = 'GenericMaker';
+    p.meta.name = 'SampleWashBar8px';
+    p.meta.longName = 'Generic Sample Tilt LED Wash Bar 8px';
+    p.meta.shortName = 'WashBar8';
+    p.meta.description = '8x RGBW Tilt LED Wash Bar (Pixel Control Sample)';
+    p.meta.weightKg = 5.2;
+    p.dimensionsMm = { x: 1000, y: 140, z: 185 };
+    p.beam.beamAngle = 12;
+    p.beam.fieldAngle = 28;
+    p.beam.beamRadius = 28;
+    p.beam.powerConsumption = 220;
+    p.beam.luminousFlux = 7200;
+    p.washConfig = {
+      hasTilt: true,
+      pixelMode: true,
+      lensCount: 8,
+    };
+    p.pixelConfig = {
+      pixelCount: 8,
+      presetId: 'rgbw',
+      pixelChannels: [
+        { attribute: 'ColorAdd_R', label: 'Red', defaultVal: 255, highlightVal: 255 },
+        { attribute: 'ColorAdd_G', label: 'Green', defaultVal: 255, highlightVal: 255 },
+        { attribute: 'ColorAdd_B', label: 'Blue', defaultVal: 255, highlightVal: 255 },
+        { attribute: 'ColorAdd_W', label: 'White', defaultVal: 0, highlightVal: 255 },
+      ],
+    };
+    p.dmxModes = [
+      {
+        id: 'mode_pixel_37ch',
+        name: '37chPixel',
+        channels: buildDefaultWashBarChannels(true, true),
+      },
+    ];
+    return p;
+  }
+
   return createDefaultProject('static_par');
 }
 
@@ -680,6 +791,7 @@ export function migrateProjectData(raw) {
       },
     },
     beam: { ...base.beam, ...(raw.beam || {}) },
+    washConfig: { ...base.washConfig, ...(raw.washConfig || {}) },
     pixelConfig: {
       ...base.pixelConfig,
       ...(raw.pixelConfig || {}),

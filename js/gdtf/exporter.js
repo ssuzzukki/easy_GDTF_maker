@@ -4,7 +4,16 @@
  */
 
 import { buildGdtfDescriptionXml } from './xmlBuilder.js';
-import { buildPartObject3D, computeFixtureLayout, countVertices, exportObject3DToGlb } from './modelBuilder.js';
+import {
+  buildPartObject3D,
+  computeFixtureLayout,
+  computePixelModelSizeM,
+  countVertices,
+  exportObject3DToGlb,
+  getEffectivePixelCount,
+  isPixelProject,
+  isWashBarProject,
+} from './modelBuilder.js';
 import { dataUrlToUint8Array, generateNumberedGoboDataUrl } from './goboGenerator.js';
 import { sanitizeGdtfName } from './sanitize.js';
 
@@ -26,6 +35,9 @@ export async function buildGdtfPackage(project) {
   // 2. 3Dモデル (.glb) を生成して models/gltf/ に格納
   let totalVertexCount = 0;
   const modelsFolder = zip.folder('models').folder('gltf');
+  const isPixel = isPixelProject(project);
+  const isWashBar = isWashBarProject(project);
+  const lensCount = getEffectivePixelCount(project);
 
   if (layout.isMoving) {
     const partDefs = [
@@ -39,26 +51,36 @@ export async function buildGdtfPackage(project) {
       const glbBytes = await exportObject3DToGlb(obj);
       modelsFolder.file(part.fileName, glbBytes);
     }
+  } else if (layout.hasTilt) {
+    const partDefs = [
+      { key: 'base', fileName: 'base.glb', config: project.models?.parts?.base, sizeM: layout.parts.base.sizeM },
+      { key: 'head', fileName: 'head.glb', config: project.models?.parts?.head, sizeM: layout.parts.head.sizeM },
+    ];
+    for (const part of partDefs) {
+      const obj = await buildPartObject3D(part.config, part.sizeM, { omitLenses: isPixel, lensCount });
+      totalVertexCount += countVertices(obj);
+      const glbBytes = await exportObject3DToGlb(obj);
+      modelsFolder.file(part.fileName, glbBytes);
+    }
   } else {
-    const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
+    const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM, {
+      omitLenses: isPixel,
+      lensCount,
+    });
     totalVertexCount += countVertices(bodyObj);
     const bodyBytes = await exportObject3DToGlb(bodyObj);
     modelsFolder.file('body.glb', bodyBytes);
+  }
 
-    if (project.templateId === 'led_tape_pixel') {
-      const count = Math.max(1, Number(project.pixelConfig?.pixelCount) || 1);
-      const pitchM = layout.parts.body.sizeM.x / count;
-      const pixelW = Math.max(0.004, Math.min(pitchM * 0.7, layout.parts.body.sizeM.y));
-      const pixelSizeM = {
-        x: pixelW,
-        y: pixelW,
-        z: Math.max(0.002, layout.parts.body.sizeM.z * 0.25),
-      };
-      const pixelObj = await buildPartObject3D({ source: 'template', templateShape: 'box' }, pixelSizeM);
-      totalVertexCount += countVertices(pixelObj);
-      const pixelBytes = await exportObject3DToGlb(pixelObj);
-      modelsFolder.file('pixel.glb', pixelBytes);
-    }
+  if (isPixel) {
+    const pxLayout = computePixelModelSizeM(project, layout);
+    const pixelObj = await buildPartObject3D(
+      { source: 'template', templateShape: isWashBar ? 'wash_pixel' : 'box' },
+      { x: pxLayout.x, y: pxLayout.y, z: pxLayout.z },
+    );
+    totalVertexCount += countVertices(pixelObj);
+    const pixelBytes = await exportObject3DToGlb(pixelObj);
+    modelsFolder.file('pixel.glb', pixelBytes);
   }
 
   // 3. ゴボ画像（アップロード画像 または 自動生成番号入りPNG）を wheels/ に格納
