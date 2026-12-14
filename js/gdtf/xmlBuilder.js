@@ -227,16 +227,16 @@ export function buildGdtfDescriptionXml(project) {
         if (!usedGeomAttrs.has(`${targetGeom}::NoFeature`)) {
           usedGeomAttrs.add(`${targetGeom}::NoFeature`);
         } else {
-          // 2つ目以降の未使用チャンネルは独自属性を作らず、論理 Geometry 配下の純正 NoFeature として表現
+          // 2つ目以降の未使用チャンネルは独自属性を作らず、該当モードのルート配下にある論理 Geometry の純正 NoFeature として表現
           const baseUnusedName = sanitizeGdtfName(`Unused_CH${ch.offset || 1}`, 'Unused');
-          let candidate = baseUnusedName;
-          let suffix = 2;
-          while (usedGeomNames.has(candidate) && usedGeomAttrs.has(`${candidate}::NoFeature`)) {
-            candidate = `${baseUnusedName}_${suffix}`;
-            suffix += 1;
-          }
-          if (!usedGeomNames.has(candidate)) {
-            usedGeomNames.add(candidate);
+          const parentList = extraUnusedGeomsByParent.get(modeRootGeom) || [];
+          let candidate = parentList.find(
+            (name) =>
+              (name === baseUnusedName || name.startsWith(`${baseUnusedName}_`)) &&
+              !usedGeomAttrs.has(`${name}::NoFeature`),
+          );
+          if (!candidate) {
+            candidate = makeUniqueName(baseUnusedName, usedGeomNames);
             if (!extraUnusedGeomsByParent.has(modeRootGeom)) {
               extraUnusedGeomsByParent.set(modeRootGeom, []);
             }

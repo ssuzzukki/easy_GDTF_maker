@@ -208,3 +208,62 @@ test('parseProjectJson sanitizes injected HTML/XSS payloads in numeric, enum, an
   assert.equal(clean.thumbnailDataUrl, '');
   assert.ok(sanitizeImageDataUrl('data:image/png;base64,iVBORw0KGgo=') !== '');
 });
+
+test('Pixel multi-mode keeps Unused_CHn scoped within each mode root Geometry tree', () => {
+  const wb = createDefaultProject('led_wash_bar');
+  wb.washConfig.hasTilt = true;
+  wb.washConfig.pixelMode = true;
+  wb.washConfig.lensCount = 4;
+
+  const makeNoFeature = (offset) => ({
+    id: `ch_nf_${offset}`,
+    offset,
+    resolution: 1,
+    geometryRole: 'root',
+    highlightVal: 0,
+    master: 'None',
+    snap: false,
+    functions: [
+      { id: `fn_nf_${offset}`, name: 'NoFeature', attribute: 'NoFeature', dmxFrom: 0, dmxTo: 255, defaultVal: 0, physicalFrom: 0, physicalTo: 1, wheelId: '', channelSets: [] },
+    ],
+  });
+
+  // Mode 1: common 3ch (CH1: NoFeature, CH2: NoFeature, CH3: NoFeature) -> root "Base"
+  wb.dmxModes = [
+    { id: 'm1', name: 'M1', channels: [makeNoFeature(1), makeNoFeature(2), makeNoFeature(3)] },
+    // Mode 2: common 4ch (CH1: Dimmer, CH2: NoFeature, CH3: NoFeature, CH4: NoFeature) -> root "Base_4ch"
+    {
+      id: 'm2',
+      name: 'M2',
+      channels: [
+        {
+          id: 'ch_dim',
+          offset: 1,
+          resolution: 1,
+          geometryRole: 'root',
+          highlightVal: 255,
+          master: 'Grand',
+          snap: false,
+          functions: [{ id: 'f_dim', name: 'Dimmer', attribute: 'Dimmer', dmxFrom: 0, dmxTo: 255, defaultVal: 0, physicalFrom: 0, physicalTo: 1, wheelId: '', channelSets: [] }],
+        },
+        makeNoFeature(2),
+        makeNoFeature(3),
+        makeNoFeature(4),
+      ],
+    },
+  ];
+
+  const v = validateProject(wb, 200);
+  assert.equal(v.isValid, true);
+
+  const { xml } = buildGdtfDescriptionXml(wb);
+  const baseBlock = xml.match(/<Geometry Name="Base"[\s\S]*?<\/Geometry>\s*(?=<Geometry Name="Base_4ch")/)?.[0] || '';
+  const base4Block = xml.match(/<Geometry Name="Base_4ch"[\s\S]*?<\/Geometry>\s*(?=<\/Geometries>)/)?.[0] || '';
+  assert.ok(baseBlock.includes('<Geometry Name="Unused_CH3"'), 'Base should contain Unused_CH3');
+  assert.ok(base4Block.includes('<Geometry Name="Unused_CH3_2"'), 'Base_4ch should contain its own Unused_CH3_2');
+  assert.ok(!base4Block.includes('Name="Unused_CH3"'), 'Base_4ch must not duplicate Unused_CH3 name');
+
+  const m2Block = xml.match(/<DMXMode Name="M2" Geometry="Base_4ch">[\s\S]*?<\/DMXMode>/)?.[0] || '';
+  assert.ok(m2Block.includes('Geometry="Unused_CH3_2"'), 'M2 must reference Unused_CH3_2 inside Base_4ch tree');
+  assert.ok(!m2Block.includes('Geometry="Unused_CH3"'), 'M2 must not reference Unused_CH3 outside Base_4ch tree');
+});

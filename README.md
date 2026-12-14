@@ -59,6 +59,12 @@ python -m http.server 8000
 
 起動後、`http://localhost:8000` をブラウザで開きます。
 
+### テスト実行
+
+```bash
+node --test tests/gdtf.test.mjs
+```
+
 ---
 
 ## 構成・仕様ドキュメント

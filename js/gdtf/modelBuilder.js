@@ -22,7 +22,6 @@ const MOVING_BASE_RATIO = {
   // GDTF 吊り下げ(-Z)座標での接続オフセット（親の原点から子への相対移動）
   yokeOffsetZ: -0.115,
   headOffsetZ: -0.205, // ヨーク根元からヘッド中心軸まで
-  beamOffsetZ: -0.1025, // ヘッド中心軸からレンズ先端まで
 };
 
 /**
