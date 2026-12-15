@@ -130,6 +130,7 @@ export function validateProject(project, totalVertexCount = 0) {
     const usedOffsets = new Map(); // offset -> label
     const usedGeomAttrCombos = new Map(); // `${effectiveRole}::${primaryAttr}` -> chLabel
     const customAxisPanTilt = new Map(); // nodeId -> { node, hasPan, hasTilt }
+    const channelById = new Map((mode.channels || []).map((c) => [c.id, c]));
     let maxCh = 0;
 
     for (const ch of mode.channels || []) {
@@ -226,6 +227,28 @@ export function validateProject(project, totalVertexCount = 0) {
           const linkedWheel = fn.wheelId ? wheelMap.get(fn.wheelId) : null;
           if (fn.wheelId && !linkedWheel) {
             errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
+          }
+          if (/^(?:Gobo|Color|Prism|AnimationWheel)\d+Select(?:Shake|Spin)$/i.test(fn.attribute || '') && !linkedWheel) {
+            warnings.push(
+              `モード「${mode.name}」CH${start} の機能「${fn.attribute}」に連動ホイールが未設定です。ゴボ番号と連動させる場合はホイールを選択してください。`,
+            );
+          }
+          if (fn.modeMasterChannelId) {
+            if (fn.modeMasterChannelId === ch.id) {
+              errors.push(`モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」で自分自身を連動元 (ModeMaster) に指定しています。`);
+            } else if (!channelById.has(fn.modeMasterChannelId)) {
+              errors.push(`モード「${mode.name}」CH${start} の連動元 (ModeMaster) に指定されたチャンネルが見つかりません。`);
+            } else {
+              const masterCh = channelById.get(fn.modeMasterChannelId);
+              const masterMax = masterCh.resolution === 2 ? 65535 : 255;
+              const mFrom = Number(fn.modeFrom ?? 0);
+              const mTo = Number(fn.modeTo ?? masterMax);
+              if (!Number.isFinite(mFrom) || !Number.isFinite(mTo) || mFrom < 0 || mTo > masterMax || mFrom > mTo) {
+                errors.push(
+                  `モード「${mode.name}」CH${start} の連動範囲 ModeFrom (${fn.modeFrom})〜ModeTo (${fn.modeTo}) が不正です（有効範囲: 0〜${masterMax}）。`,
+                );
+              }
+            }
           }
           for (const cs of fn.channelSets || []) {
             if (cs.wheelSlotIndex != null) {

@@ -40,9 +40,16 @@ if (typeof globalThis.FileReader === 'undefined') {
 }
 
 const { setAttributeDictionary } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/attributeResolver.js')).href);
-const { createCustomNode, createDefaultProject, createSamplePreset, createSimpleChannel, parseProjectJson } = await import(
-  pathToFileURL(path.join(repoDir, 'js/state/projectState.js')).href
-);
+const {
+  buildSpinDirectionChannelSets,
+  createCustomNode,
+  createDefaultProject,
+  createSamplePreset,
+  createSimpleChannel,
+  createWheelChannel,
+  parseProjectJson,
+  removeChannelFromMode,
+} = await import(pathToFileURL(path.join(repoDir, 'js/state/projectState.js')).href);
 const { buildGdtfDescriptionXml } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/xmlBuilder.js')).href);
 const { validateProject } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/validator.js')).href);
 const {
@@ -806,6 +813,117 @@ test('parseProjectJson sanitizes customConfig XSS and invalid values safely', ()
   assert.equal(clean.customConfig.nodes[0].part.sizeMm.y, 1);
   assert.equal(clean.customConfig.nodes[1].beam.throwRatio, 1.5);
   assert.equal(clean.customConfig.nodes[1].beam.rectangleRatio, 1.7778);
+});
+
+test('Gobo Shake & Gobo Rotate share Gobo wheel slots, emit SubPhysicalUnit Amplitude, CW/Stop/CCW, and ModeMaster', () => {
+  const p = createDefaultProject('moving_head');
+  const chGobo = p.dmxModes[0].channels.find((c) => c.functions[0].attribute === 'Gobo1');
+  assert.ok(chGobo);
+
+  // 1. Gobo1SelectShake に Open 除外自動分割を設定 -> 元の WheelSlotIndex (2, 3, 4) を維持して共有すること
+  chGobo.functions[0].dmxFrom = 0;
+  chGobo.functions[0].dmxTo = 127;
+  chGobo.functions.push({
+    id: 'cf_shake',
+    name: 'Gobo1Shake',
+    attribute: 'Gobo1SelectShake',
+    dmxFrom: 128,
+    dmxTo: 255,
+    defaultVal: 128,
+    physicalFrom: 0.5,
+    physicalTo: 10,
+    wheelId: 'wheel_gobo_1',
+    autoSplitWheel: true,
+    excludeOpenFromAutoSplit: true,
+    channelSets: [],
+  });
+
+  // 2. Gobo1Pos / Gobo1PosRotate チャンネル追加（ModeMaster 連動 ＋ CW/Stop/CCW 物理値）
+  const chGoboRot = {
+    id: 'ch_gobo_pos',
+    offset: 9,
+    resolution: 1,
+    geometryRole: 'beam',
+    highlightVal: 0,
+    master: 'None',
+    snap: false,
+    functions: [
+      {
+        id: 'cf_g_idx',
+        name: 'Gobo1Pos',
+        attribute: 'Gobo1Pos',
+        dmxFrom: 0,
+        dmxTo: 127,
+        defaultVal: 0,
+        physicalFrom: 0,
+        physicalTo: 540,
+        wheelId: '',
+        modeMasterChannelId: chGobo.id,
+        modeFrom: 0,
+        modeTo: 127,
+        channelSets: [],
+      },
+      {
+        id: 'cf_g_rot',
+        name: 'Gobo1PosRotate',
+        attribute: 'Gobo1PosRotate',
+        dmxFrom: 128,
+        dmxTo: 255,
+        defaultVal: 192,
+        physicalFrom: -180,
+        physicalTo: 180,
+        wheelId: '',
+        modeMasterChannelId: chGobo.id,
+        modeFrom: 128,
+        modeTo: 255,
+        channelSets: buildSpinDirectionChannelSets(128, 255, 180),
+      },
+    ],
+  };
+  p.dmxModes[0].channels.push(chGoboRot);
+
+  const v = validateProject(p, 200);
+  assert.equal(v.isValid, true, v.errors.join('; '));
+
+  const { xml, wheelImages } = buildGdtfDescriptionXml(p);
+  // Gobo Wheel 画像は二重生成されず 3枚 (Gobo 1..3) のみ
+  assert.equal(wheelImages.length, 3);
+  // シェイク属性に Amplitude SubPhysicalUnit が出力される
+  assert.match(xml, /<Attribute Name="Gobo1SelectShake"[\s\S]*?<SubPhysicalUnit Type="Amplitude" PhysicalUnit="Percent" PhysicalFrom="20" PhysicalTo="20" \/>/);
+  // Open(#1) 除外の Gobo1SelectShake は WheelSlotIndex 2, 3, 4 を出力する
+  const shakeBlock = xml.match(/Name="Gobo1Shake"[^>]*>[\s\S]*?<\/ChannelFunction>/)?.[0] || '';
+  assert.ok(shakeBlock.includes('WheelSlotIndex="2"'));
+  assert.ok(shakeBlock.includes('WheelSlotIndex="3"'));
+  assert.ok(shakeBlock.includes('WheelSlotIndex="4"'));
+  assert.ok(!shakeBlock.includes('WheelSlotIndex="1"'));
+  // ModeMaster と CW/Stop/CCW PhysicalFrom/PhysicalTo が出力される
+  assert.ok(xml.includes('ModeMaster="Beam_Gobo1" ModeFrom="0/1" ModeTo="127/1"'));
+  assert.ok(xml.includes('ModeMaster="Beam_Gobo1" ModeFrom="128/1" ModeTo="255/1"'));
+  assert.match(xml, /<ChannelSet Name="CW" DMXFrom="128\/1" PhysicalFrom="-180" PhysicalTo="0" \/>/);
+  assert.match(xml, /<ChannelSet Name="Stop" DMXFrom="\d+\/1" PhysicalFrom="0" PhysicalTo="0" \/>/);
+  assert.match(xml, /<ChannelSet Name="CCW" DMXFrom="\d+\/1" PhysicalFrom="0" PhysicalTo="180" \/>/);
+
+  // 異常系: ModeMaster 自己参照・ModeFrom > ModeTo の検証エラー
+  chGoboRot.functions[0].modeMasterChannelId = chGoboRot.id;
+  const vSelf = validateProject(p, 200);
+  assert.equal(vSelf.isValid, false);
+  assert.ok(vSelf.errors.some((e) => e.includes('自分自身を連動元')));
+
+  chGoboRot.functions[0].modeMasterChannelId = chGobo.id;
+  chGoboRot.functions[0].modeFrom = 200;
+  chGoboRot.functions[0].modeTo = 100;
+  const vRange = validateProject(p, 200);
+  assert.equal(vRange.isValid, false);
+  assert.ok(vRange.errors.some((e) => e.includes('ModeFrom')));
+
+  // 連動元チャンネル削除時、他機能に残った ModeMaster 参照と範囲が初期化されること
+  removeChannelFromMode(p.dmxModes[0], chGobo.id);
+  assert.equal(chGoboRot.functions[0].modeMasterChannelId, '');
+  assert.equal(chGoboRot.functions[0].modeFrom, 0);
+  assert.equal(chGoboRot.functions[0].modeTo, 255);
+  assert.equal(chGoboRot.functions[1].modeMasterChannelId, '');
+  const vAfterDel = validateProject(p, 200);
+  assert.equal(vAfterDel.isValid, true, vAfterDel.errors.join('; '));
 });
 
 test('buildGdtfPackage bundles description.xml and extension-free GLBs via JSZip', async () => {

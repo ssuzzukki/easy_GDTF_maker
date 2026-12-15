@@ -233,11 +233,14 @@ export function buildGdtfDescriptionXml(project) {
   const usedAttributes = [];
   const emitterMap = new Map(); // emitterName -> { name, color, dominantWaveLength }
   const resolvedGeomByMode = new WeakMap(); // mode -> WeakMap<ch, resolvedGeometryName>
+  const modeMasterByMode = new WeakMap(); // mode -> Map<chId, { dmxChannelName, byteCount }>
   const extraUnusedGeomsByParent = new Map(); // parentRootGeomName -> Array<unusedGeomName>
 
   for (const mode of project.dmxModes || []) {
     const modeResolved = new WeakMap();
     resolvedGeomByMode.set(mode, modeResolved);
+    const masterMap = new Map();
+    modeMasterByMode.set(mode, masterMap);
     const modeRootGeom = isPixel ? modeGroupMap.get(mode)?.rootGeomName || geomNames.root : geomNames.root;
     const usedGeomAttrs = new Set();
 
@@ -280,6 +283,12 @@ export function buildGdtfDescriptionXml(project) {
         }
       }
       modeResolved.set(ch, targetGeom);
+      if (ch.id) {
+        masterMap.set(ch.id, {
+          dmxChannelName: `${targetGeom}_${rawAttr}`,
+          byteCount: ch.resolution === 2 ? 2 : 1,
+        });
+      }
 
       for (const fn of ch.functions || []) {
         if (fn.attribute) {
@@ -349,9 +358,18 @@ export function buildGdtfDescriptionXml(project) {
   for (const attr of attrDefs.attributes) {
     const agAttr = attr.activationGroup ? ` ActivationGroup="${escapeXml(attr.activationGroup)}"` : '';
     const unitAttr = attr.physicalUnit && attr.physicalUnit !== 'None' ? ` PhysicalUnit="${escapeXml(attr.physicalUnit)}"` : '';
-    lines.push(
-      `        <Attribute Name="${escapeXml(attr.name)}" Pretty="${escapeXml(attr.pretty)}"${agAttr} Feature="${escapeXml(attr.feature)}"${unitAttr} />`,
-    );
+    const openAttr = `        <Attribute Name="${escapeXml(attr.name)}" Pretty="${escapeXml(attr.pretty)}"${agAttr} Feature="${escapeXml(attr.feature)}"${unitAttr}`;
+    if (attr.subPhysicalUnits && attr.subPhysicalUnits.length > 0) {
+      lines.push(`${openAttr}>`);
+      for (const sp of attr.subPhysicalUnits) {
+        lines.push(
+          `          <SubPhysicalUnit Type="${escapeXml(sp.type)}" PhysicalUnit="${escapeXml(sp.physicalUnit)}" PhysicalFrom="${formatFloat(sp.physicalFrom, 3)}" PhysicalTo="${formatFloat(sp.physicalTo, 3)}" />`,
+        );
+      }
+      lines.push('        </Attribute>');
+    } else {
+      lines.push(`${openAttr} />`);
+    }
   }
   lines.push('      </Attributes>');
   lines.push('    </AttributeDefinitions>');
@@ -565,10 +583,12 @@ export function buildGdtfDescriptionXml(project) {
 
     // 共通チャンネル / 通常チャンネルを出力
     const modeResolved = resolvedGeomByMode.get(mode);
+    const masterMap = modeMasterByMode.get(mode);
     for (const ch of mode.channels || []) {
       const targetGeom = modeResolved?.get(ch) || resolveGeomName(ch.geometryRole, mode, ch);
       emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, {
         dmxBreak: '1',
+        modeMasterMap: masterMap,
       });
     }
 
@@ -675,13 +695,24 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
     const linkedWheel = fn.wheelId && wheelMap.has(fn.wheelId) ? wheelMap.get(fn.wheelId) : null;
     const wheelAttr = linkedWheel ? ` Wheel="${escapeXml(linkedWheel.safeName)}"` : '';
 
+    let modeMasterAttr = '';
+    if (fn.modeMasterChannelId && fn.modeMasterChannelId !== ch.id && options.modeMasterMap?.has(fn.modeMasterChannelId)) {
+      const mInfo = options.modeMasterMap.get(fn.modeMasterChannelId);
+      const mMax = mInfo.byteCount === 2 ? 65535 : 255;
+      const mFrom = Math.max(0, Math.min(mMax, Math.round(Number(fn.modeFrom) || 0)));
+      const mTo = Math.max(mFrom, Math.min(mMax, Math.round(fn.modeTo != null ? Number(fn.modeTo) : mMax)));
+      modeMasterAttr =
+        ` ModeMaster="${escapeXml(mInfo.dmxChannelName)}" ` +
+        `ModeFrom="${formatDmxValue(mFrom, mInfo.byteCount)}" ModeTo="${formatDmxValue(mTo, mInfo.byteCount)}"`;
+    }
+
     // ChannelSet 構築
     const channelSets = buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel);
     const openTag =
       `              <ChannelFunction Name="${escapeXml(fn.safeName)}" Attribute="${escapeXml(attrName)}" ` +
       `DMXFrom="${dmxFromStr}" Default="${defaultStr}" ` +
       `PhysicalFrom="${formatFloat(fn.physicalFrom ?? 0, 3)}" PhysicalTo="${formatFloat(fn.physicalTo ?? 1, 3)}"` +
-      `${emitterAttr}${wheelAttr}>`;
+      `${emitterAttr}${wheelAttr}${modeMasterAttr}>`;
 
     if (channelSets.length === 0) {
       lines.push(openTag.replace(/>$/, ' />'));
@@ -689,8 +720,12 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
       lines.push(openTag);
       for (const cs of channelSets) {
         const nameAttr = cs.name ? ` Name="${escapeXml(cs.name)}"` : '';
+        const pFromAttr = cs.physicalFrom != null ? ` PhysicalFrom="${formatFloat(cs.physicalFrom, 3)}"` : '';
+        const pToAttr = cs.physicalTo != null ? ` PhysicalTo="${formatFloat(cs.physicalTo, 3)}"` : '';
         const slotAttr = cs.wheelSlotIndex ? ` WheelSlotIndex="${cs.wheelSlotIndex}"` : '';
-        lines.push(`                <ChannelSet${nameAttr} DMXFrom="${formatDmxValue(cs.dmxFrom, res)}"${slotAttr} />`);
+        lines.push(
+          `                <ChannelSet${nameAttr} DMXFrom="${formatDmxValue(cs.dmxFrom, res)}"${pFromAttr}${pToAttr}${slotAttr} />`,
+        );
       }
       lines.push('              </ChannelFunction>');
     }
@@ -701,16 +736,19 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
 }
 
 function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
-  // 自動均等分割が有効なホイール関数
+  // 自動均等分割が有効なホイール関数（Open 除外時は元の WheelSlotIndex を保つ）
   if (linkedWheel && fn.autoSplitWheel && linkedWheel.slots.length > 0) {
-    const count = linkedWheel.slots.length;
+    const indexedSlots = linkedWheel.slots.map((slot, idx) => ({ slot, slotIndex: idx + 1 }));
+    const filtered = fn.excludeOpenFromAutoSplit ? indexedSlots.filter(({ slot }) => !slot.isOpen) : indexedSlots;
+    const targets = filtered.length > 0 ? filtered : indexedSlots;
+    const count = targets.length;
     const span = endDmx - startDmx + 1;
-    return linkedWheel.slots.map((slot, idx) => {
+    return targets.map((item, idx) => {
       const from = startDmx + Math.floor((idx * span) / count);
       return {
-        name: slot.safeName,
+        name: item.slot.safeName,
         dmxFrom: from,
-        wheelSlotIndex: idx + 1,
+        wheelSlotIndex: item.slotIndex,
       };
     });
   }
@@ -728,6 +766,8 @@ function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
       return {
         name: sanitizeGdtfName(cs.name, ''),
         dmxFrom: Math.max(startDmx, Math.min(endDmx, Math.round(cs.dmxFrom ?? startDmx))),
+        physicalFrom: cs.physicalFrom != null && Number.isFinite(Number(cs.physicalFrom)) ? Number(cs.physicalFrom) : null,
+        physicalTo: cs.physicalTo != null && Number.isFinite(Number(cs.physicalTo)) ? Number(cs.physicalTo) : null,
         wheelSlotIndex: validSlotIdx,
       };
     })
@@ -735,7 +775,7 @@ function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
 
   const result = [];
   if (sorted[0].dmxFrom > startDmx) {
-    result.push({ name: '', dmxFrom: startDmx, wheelSlotIndex: null });
+    result.push({ name: '', dmxFrom: startDmx, physicalFrom: null, physicalTo: null, wheelSlotIndex: null });
   }
   for (const cs of sorted) {
     const prev = result[result.length - 1];

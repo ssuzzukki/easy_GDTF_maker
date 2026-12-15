@@ -361,6 +361,25 @@ export function buildDefaultWashBarChannels(hasTilt = true, pixelMode = false) {
   return channels;
 }
 
+/**
+ * 連続回転（PosRotate / WheelSpin 等）向けの CW / Stop / CCW 3区間 ChannelSet を生成する
+ */
+export function buildSpinDirectionChannelSets(startDmx = 0, endDmx = 255, maxSpeed = 180) {
+  const s = Math.round(startDmx);
+  const e = Math.round(endDmx);
+  const span = e - s + 1;
+  const absMax = Math.max(1, Math.abs(Number(maxSpeed) || 180));
+  if (span < 3) return [];
+  const stopStart = s + Math.floor(span * 0.48);
+  const stopEnd = Math.min(e - 1, Math.max(stopStart, s + Math.floor(span * 0.52)));
+  const ccwStart = stopEnd + 1;
+  return [
+    { name: 'CW', dmxFrom: s, physicalFrom: -absMax, physicalTo: 0 },
+    { name: 'Stop', dmxFrom: stopStart, physicalFrom: 0, physicalTo: 0 },
+    { name: 'CCW', dmxFrom: ccwStart, physicalFrom: 0, physicalTo: absMax },
+  ];
+}
+
 export function createSimpleChannel(
   offset,
   attribute,
@@ -371,7 +390,12 @@ export function createSimpleChannel(
   physicalFrom = 0,
   physicalTo = 1,
   master = 'None',
+  options = {},
 ) {
+  const maxDmx = resolution === 2 ? 65535 : 255;
+  const initialSets = options.autoSpinSets
+    ? buildSpinDirectionChannelSets(0, maxDmx, Math.max(Math.abs(physicalFrom || 0), Math.abs(physicalTo || 0)) || 180)
+    : [];
   return {
     id: `ch_${Math.random().toString(36).slice(2, 9)}`,
     offset,
@@ -386,26 +410,41 @@ export function createSimpleChannel(
         name: sanitizeGdtfName(attribute, 'Func'),
         attribute,
         dmxFrom: 0,
-        dmxTo: resolution === 2 ? 65535 : 255,
+        dmxTo: maxDmx,
         defaultVal,
         physicalFrom,
         physicalTo,
         wheelId: '',
-        channelSets: [],
+        excludeOpenFromAutoSplit: false,
+        modeMasterChannelId: '',
+        modeFrom: 0,
+        modeTo: maxDmx,
+        channelSets: initialSets,
       },
     ],
   };
 }
 
-export function createWheelChannel(offset, attribute, geometryRole, wheelId) {
+export function createWheelChannel(offset, attribute, geometryRole, wheelId, options = {}) {
+  const {
+    defaultVal = 0,
+    highlightVal = 0,
+    physicalFrom = 0,
+    physicalTo = 1,
+    excludeOpenFromAutoSplit = false,
+    autoSpinSets = false,
+  } = options;
+  const initialSets = autoSpinSets
+    ? buildSpinDirectionChannelSets(0, 255, Math.max(Math.abs(physicalFrom || 0), Math.abs(physicalTo || 0)) || 60)
+    : [];
   return {
     id: `ch_${Math.random().toString(36).slice(2, 9)}`,
     offset,
     resolution: 1,
     geometryRole,
-    highlightVal: 0,
+    highlightVal,
     master: 'None',
-    snap: true,
+    snap: !autoSpinSets,
     functions: [
       {
         id: `cf_${Math.random().toString(36).slice(2, 9)}`,
@@ -413,12 +452,16 @@ export function createWheelChannel(offset, attribute, geometryRole, wheelId) {
         attribute,
         dmxFrom: 0,
         dmxTo: 255,
-        defaultVal: 0,
-        physicalFrom: 0,
-        physicalTo: 1,
+        defaultVal,
+        physicalFrom,
+        physicalTo,
         wheelId: wheelId || '',
-        autoSplitWheel: true,
-        channelSets: [],
+        autoSplitWheel: !autoSpinSets,
+        excludeOpenFromAutoSplit: Boolean(excludeOpenFromAutoSplit),
+        modeMasterChannelId: '',
+        modeFrom: 0,
+        modeTo: 255,
+        channelSets: initialSets,
       },
     ],
   };
@@ -612,11 +655,18 @@ export function createSamplePreset(sampleId) {
                 dmxFrom: 100,
                 dmxTo: 234,
                 defaultVal: 100,
-                physicalFrom: 0,
+                physicalFrom: 1,
                 physicalTo: 10,
                 wheelId: 'w_gobo1',
                 autoSplitWheel: false,
-                channelSets: [],
+                excludeOpenFromAutoSplit: true,
+                channelSets: Array.from({ length: 9 }, (_, i) => ({
+                  name: `Gobo ${i + 1} Shake`,
+                  dmxFrom: 100 + i * 15,
+                  wheelSlotIndex: i + 2,
+                  physicalFrom: 1,
+                  physicalTo: 10,
+                })),
               },
               {
                 id: 'cf_g1_spin',
@@ -624,12 +674,12 @@ export function createSamplePreset(sampleId) {
                 attribute: 'Gobo1WheelSpin',
                 dmxFrom: 235,
                 dmxTo: 255,
-                defaultVal: 235,
-                physicalFrom: 0,
+                defaultVal: 245,
+                physicalFrom: -360,
                 physicalTo: 360,
                 wheelId: 'w_gobo1',
                 autoSplitWheel: false,
-                channelSets: [],
+                channelSets: buildSpinDirectionChannelSets(235, 255, 360),
               },
             ],
           },
@@ -667,11 +717,18 @@ export function createSamplePreset(sampleId) {
                 dmxFrom: 80,
                 dmxTo: 219,
                 defaultVal: 80,
-                physicalFrom: 0,
+                physicalFrom: 1,
                 physicalTo: 10,
                 wheelId: 'w_gobo2',
                 autoSplitWheel: false,
-                channelSets: [],
+                excludeOpenFromAutoSplit: true,
+                channelSets: Array.from({ length: 7 }, (_, i) => ({
+                  name: `Gobo ${i + 1} Shake`,
+                  dmxFrom: 80 + i * 20,
+                  wheelSlotIndex: i + 2,
+                  physicalFrom: 1,
+                  physicalTo: 10,
+                })),
               },
               {
                 id: 'cf_g2_spin',
@@ -986,12 +1043,22 @@ export function migrateProjectData(raw) {
           physicalTo: toFiniteNumber(fn?.physicalTo, 1),
           wheelId: String(fn?.wheelId || ''),
           autoSplitWheel: Boolean(fn?.autoSplitWheel),
+          excludeOpenFromAutoSplit: Boolean(fn?.excludeOpenFromAutoSplit),
+          modeMasterChannelId: String(fn?.modeMasterChannelId || ''),
+          modeFrom: Math.round(toFiniteNumber(fn?.modeFrom, 0, 0, 65535)),
+          modeTo: Math.round(toFiniteNumber(fn?.modeTo, 255, 0, 65535)),
           channelSets: (Array.isArray(fn?.channelSets) ? fn.channelSets : []).map((cs) => ({
             name: String(cs?.name ?? ''),
             dmxFrom: Math.round(toFiniteNumber(cs?.dmxFrom, 0, 0, maxDmx)),
             ...(cs?.dmxTo != null ? { dmxTo: Math.round(toFiniteNumber(cs.dmxTo, maxDmx, 0, maxDmx)) } : {}),
             ...(cs?.wheelSlotIndex != null
               ? { wheelSlotIndex: Math.round(toFiniteNumber(cs.wheelSlotIndex, 1, 1)) }
+              : {}),
+            ...(cs?.physicalFrom != null && cs.physicalFrom !== ''
+              ? { physicalFrom: toFiniteNumber(cs.physicalFrom, 0) }
+              : {}),
+            ...(cs?.physicalTo != null && cs.physicalTo !== ''
+              ? { physicalTo: toFiniteNumber(cs.physicalTo, 1) }
               : {}),
           })),
         })),
@@ -1203,4 +1270,21 @@ export function parseProjectJson(jsonText) {
     throw new Error('有効な easy_GDTF_maker プロジェクト JSON ではありません');
   }
   return migrateProjectData(parsed);
+}
+
+/**
+ * DMX モードからチャンネルを削除し、連動条件 (ModeMaster) の参照も初期化する
+ */
+export function removeChannelFromMode(mode, channelId) {
+  if (!mode || !Array.isArray(mode.channels) || !channelId) return;
+  mode.channels = mode.channels.filter((c) => c.id !== channelId);
+  for (const ch of mode.channels) {
+    for (const fn of ch.functions || []) {
+      if (fn.modeMasterChannelId === channelId) {
+        fn.modeMasterChannelId = '';
+        fn.modeFrom = 0;
+        fn.modeTo = 255;
+      }
+    }
+  }
 }

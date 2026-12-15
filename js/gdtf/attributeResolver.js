@@ -156,12 +156,17 @@ export function buildAttributeDefinitionsData(usedAttributeNames) {
     }
     featureGroupMap.get(safeFg).add(safeFeat);
 
+    const subPhysicalUnits = /^(?:Gobo|AnimationWheel)\d+(?:Select|Wheel|Pos)Shake$/i.test(meta.concreteName)
+      ? [{ type: 'Amplitude', physicalUnit: 'Percent', physicalFrom: 20, physicalTo: 20 }]
+      : [];
+
     attributes.push({
       name: meta.concreteName,
       pretty: meta.pretty,
       activationGroup: meta.activationGroup,
       feature: `${safeFg}.${safeFeat}`,
       physicalUnit: meta.physicalUnit,
+      subPhysicalUnits,
     });
   }
 
