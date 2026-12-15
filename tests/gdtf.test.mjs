@@ -160,6 +160,35 @@ test('Wash bar head lenses touch head housing without a gap even when scaled up'
   assert.ok(lensBox.max.y >= bodyBox.min.y - 1e-5, 'Lenses must contact head housing bottom');
 });
 
+test('LED tape template exposes full-length emitting strip without overlap and exports extension-free GLB', async () => {
+  const p = createDefaultProject('led_tape_single');
+  const layout = computeFixtureLayout(p);
+  const tapeObj = await buildPartObject3D(p.models.parts.body, layout.parts.body.sizeM);
+  tapeObj.updateMatrixWorld(true);
+
+  let lensCount = 0;
+  const housingBox = new THREE.Box3();
+  const stripBox = new THREE.Box3();
+  tapeObj.traverse((child) => {
+    if (!child.isMesh) return;
+    if (child.userData?.isLensMesh) {
+      lensCount += 1;
+      stripBox.expandByObject(child);
+    } else {
+      housingBox.expandByObject(child);
+    }
+  });
+  assert.equal(lensCount, 1);
+  assert.ok(Math.abs(stripBox.max.y - housingBox.min.y) < 1e-5, 'Strip top should meet housing bottom cleanly');
+  const stripSize = new THREE.Vector3();
+  stripBox.getSize(stripSize);
+  assert.ok(Math.abs(stripSize.x - 0.98) < 1e-4, 'Strip should span full tape length (98%)');
+
+  const glb = await exportObject3DToGlb(tapeObj);
+  const gltfJson = parseGlbJsonChunk(glb);
+  assert.equal(gltfJson.extensionsUsed, undefined);
+});
+
 test('ChannelFunction Default out-of-range is flagged by validator and clamped in XML', () => {
   const p = createDefaultProject('static_par');
   p.dmxModes[0].channels[0].functions = [

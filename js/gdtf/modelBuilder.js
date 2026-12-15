@@ -298,20 +298,28 @@ export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
   const group = new THREE.Group();
   group.name = shape;
 
-  if (shape === 'box' || shape === 'led_tape') {
+  if (shape === 'box') {
     const geom = new THREE.BoxGeometry(sx, sz, sy);
-    const mesh = new THREE.Mesh(geom, shape === 'led_tape' ? accentMat : bodyMat);
+    const mesh = new THREE.Mesh(geom, bodyMat);
     // 取付面 Y=0 から -Y 方向に配置
     mesh.position.set(0, -sz / 2, 0);
     group.add(mesh);
+    return group;
+  }
 
-    if (shape === 'led_tape') {
-      // LEDテープの発光面ストリップ（-Y 面）
-      const stripGeom = new THREE.BoxGeometry(sx * 0.98, Math.max(0.002, sz * 0.25), sy * 0.8);
-      const strip = new THREE.Mesh(stripGeom, lensMat);
-      strip.position.set(0, -sz + Math.max(0.001, sz * 0.125), 0);
-      group.add(strip);
-    }
+  if (shape === 'led_tape') {
+    const stripH = Math.max(0.002, sz * 0.25);
+    const housingH = Math.max(0.002, sz - stripH);
+
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(sx, housingH, sy), accentMat);
+    housing.position.set(0, -housingH / 2, 0);
+    group.add(housing);
+
+    // LEDテープ全体の発光面ストリップ（重なりなく -Y 下面に配置）
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(sx * 0.98, stripH, sy * 0.84), lensMat);
+    strip.userData.isLensMesh = true;
+    strip.position.set(0, -housingH - stripH / 2, 0);
+    group.add(strip);
     return group;
   }
 

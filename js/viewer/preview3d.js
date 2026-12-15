@@ -364,6 +364,52 @@ export class FixturePreview3D {
       const pxTemplate = buildTemplatePartMesh('box', pxLayout);
       totalVertices += countVertices(pxTemplate);
       this.disposeGroup(pxTemplate);
+    } else if (project.templateId === 'led_tape_single') {
+      const bodySize = layout.parts.body.sizeM;
+      const bodyObj = await buildPartObject3D(project.models?.parts?.body, bodySize);
+      if (buildId !== this.currentBuildId) {
+        this.disposeGroup(bodyObj);
+        this.disposeGroup(newGroup);
+        return null;
+      }
+      totalVertices += countVertices(bodyObj);
+      this.collectLensMaterials(bodyObj, newBeamMats);
+      newGroup.add(bodyObj);
+
+      // 単一ゾーン LED テープ：中央の丸点ではなくテープ全長を発光バーとして描画
+      const drawBeam = project.beam?.beamType !== 'None';
+      if (drawBeam) {
+        const stripW = bodySize.x * 0.98;
+        const stripD = bodySize.y * 0.84;
+        const stripGlowMat = new THREE.MeshBasicMaterial({ color: beamColor });
+        newBeamMats.push(stripGlowMat);
+        const stripGlow = new THREE.Mesh(
+          new THREE.BoxGeometry(stripW + 0.0006, 0.003, stripD + 0.0006),
+          stripGlowMat,
+        );
+        stripGlow.position.set(0, layout.beamGdtfPos.z - 0.0005, 0);
+        newGroup.add(stripGlow);
+
+        if (project.beam?.beamType !== 'Glow') {
+          const lengthM = 0.55;
+          const halfAngleRad = THREE.MathUtils.degToRad(
+            Math.min(75, Math.max(2, (project.beam?.beamAngle || 60) / 2)),
+          );
+          const spread = Math.tan(halfAngleRad) * lengthM * 2;
+          const beamGeom = buildRectFrustumGeometry(stripW, stripD, stripW + spread, stripD + spread, lengthM);
+          const beamMat = new THREE.MeshBasicMaterial({
+            color: beamColor,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          newBeamMats.push(beamMat);
+          const beamMesh = new THREE.Mesh(beamGeom, beamMat);
+          beamMesh.position.set(0, layout.beamGdtfPos.z, 0);
+          newGroup.add(beamMesh);
+        }
+      }
     } else {
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM);
       if (buildId !== this.currentBuildId) {
