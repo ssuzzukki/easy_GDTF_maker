@@ -29,11 +29,22 @@ export function createDefaultProject(templateId = 'static_par') {
               ? 'MyPixelTape'
               : tpl.id === 'led_wash_bar'
                 ? 'MyWashBar'
-                : 'MyLedPar',
+                : tpl.id === 'custom'
+                  ? 'MyCustomFixture'
+                  : 'MyLedPar',
       longName: '',
       shortName: '',
       description: '',
-      weightKg: tpl.id === 'moving_head' ? 7.0 : tpl.id === 'led_wash_bar' ? 4.5 : tpl.id === 'static_par' ? 0.4 : 0.3,
+      weightKg:
+        tpl.id === 'moving_head'
+          ? 7.0
+          : tpl.id === 'led_wash_bar'
+            ? 4.5
+            : tpl.id === 'custom'
+              ? 2.0
+              : tpl.id === 'static_par'
+                ? 0.4
+                : 0.3,
       fixtureTypeId: generateUuid(),
     },
     dimensionsMm: { ...tpl.defaultDimensionsMm },
@@ -44,6 +55,7 @@ export function createDefaultProject(templateId = 'static_par') {
       pixelMode: false,
       lensCount: 8,
     },
+    customConfig: createDefaultCustomConfig(),
     pixelConfig:
       tpl.id === 'led_wash_bar'
         ? {
@@ -105,6 +117,100 @@ function createDefaultModelsConfig(templateId) {
     parts: {
       body: createPartModelConfig(shape),
     },
+  };
+}
+
+export function createCustomNode(type = 'geometry', overrides = {}) {
+  const validType = type === 'axis' || type === 'beam' || type === 'display' ? type : 'geometry';
+  const defaultName =
+    validType === 'axis'
+      ? 'Axis1'
+      : validType === 'beam'
+        ? 'Beam1'
+        : validType === 'display'
+          ? 'Display1'
+          : 'Part1';
+  const defaultSize =
+    validType === 'display'
+      ? { x: 400, y: 40, z: 250 }
+      : validType === 'axis'
+        ? { x: 160, y: 140, z: 140 }
+        : { x: 250, y: 200, z: 200 };
+  const basePart = {
+    ...createPartModelConfig(validType === 'display' ? 'panel' : 'box'),
+    hasModel: validType !== 'beam',
+    sizeMm: defaultSize,
+  };
+  const srcPart = overrides.part || {};
+  return {
+    id: overrides.id || `node_${Math.random().toString(36).slice(2, 9)}`,
+    name: overrides.name ?? defaultName,
+    type: validType,
+    parentId: overrides.parentId !== undefined ? overrides.parentId : 'node_body',
+    positionMm: {
+      x: overrides.positionMm?.x ?? 0,
+      y: overrides.positionMm?.y ?? 0,
+      z: overrides.positionMm?.z ?? (validType === 'beam' ? -200 : 0),
+    },
+    rotationDeg: {
+      x: overrides.rotationDeg?.x ?? 0,
+      y: overrides.rotationDeg?.y ?? 0,
+      z: overrides.rotationDeg?.z ?? 0,
+    },
+    part: {
+      ...basePart,
+      ...srcPart,
+      sizeMm: { ...basePart.sizeMm, ...(srcPart.sizeMm || {}) },
+      offsetMm: { ...basePart.offsetMm, ...(srcPart.offsetMm || {}) },
+      rotationDeg: { ...basePart.rotationDeg, ...(srcPart.rotationDeg || {}) },
+      customSizeMm: srcPart.customSizeMm ? { ...srcPart.customSizeMm } : null,
+    },
+    beam: {
+      lampType: 'LED',
+      beamType: 'Wash',
+      beamAngle: 20,
+      fieldAngle: 30,
+      beamRadius: 30,
+      throwRatio: 1.5,
+      rectangleRatio: 1.7778,
+      powerConsumption: 100,
+      luminousFlux: 3000,
+      colorTemperature: 6000,
+      ...(overrides.beam || {}),
+    },
+    display: {
+      textureName: '',
+      ...(overrides.display || {}),
+    },
+  };
+}
+
+function createDefaultCustomConfig() {
+  return {
+    nodes: [
+      createCustomNode('geometry', {
+        id: 'node_body',
+        name: 'Body',
+        parentId: null,
+        positionMm: { x: 0, y: 0, z: 0 },
+        part: {
+          hasModel: true,
+          templateShape: 'box',
+          sizeMm: { x: 250, y: 200, z: 200 },
+        },
+      }),
+      createCustomNode('beam', {
+        id: 'node_beam',
+        name: 'Beam',
+        parentId: 'node_body',
+        positionMm: { x: 0, y: 0, z: -200 },
+        part: {
+          hasModel: false,
+          templateShape: 'box',
+          sizeMm: { x: 60, y: 60, z: 20 },
+        },
+      }),
+    ],
   };
 }
 
@@ -187,6 +293,21 @@ function createDefaultDmxModes(templateId) {
         id: 'mode_1',
         name: 'WashStandard',
         channels: buildDefaultWashBarChannels(true, false),
+      },
+    ];
+  }
+
+  if (templateId === 'custom') {
+    return [
+      {
+        id: 'mode_1',
+        name: 'Standard',
+        channels: [
+          {
+            ...createSimpleChannel(1, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'),
+            geometryId: 'node_beam',
+          },
+        ],
       },
     ];
   }
@@ -784,7 +905,15 @@ function sanitizeHexColor(val, fallback = '#ffffff') {
   return /^#[0-9a-fA-F]{6}$/.test(str) ? str.toLowerCase() : fallback;
 }
 
-const VALID_TEMPLATES = new Set(['static_par', 'moving_head', 'led_tape_single', 'led_tape_pixel', 'led_wash_bar']);
+const VALID_TEMPLATES = new Set([
+  'static_par',
+  'moving_head',
+  'led_tape_single',
+  'led_tape_pixel',
+  'led_wash_bar',
+  'custom',
+]);
+const VALID_CUSTOM_NODE_TYPES = new Set(['geometry', 'axis', 'beam', 'display']);
 const VALID_LAMP_TYPES = new Set(['LED', 'Discharge', 'Tungsten', 'Halogen']);
 const VALID_BEAM_TYPES = new Set(['Wash', 'Spot', 'Glow', 'PC', 'Fresnel', 'None', 'Rectangle']);
 const VALID_ORIGIN_SNAPS = new Set(['top', 'center', 'bottom', 'none']);
@@ -842,6 +971,7 @@ export function migrateProjectData(raw) {
         offset: Math.round(toFiniteNumber(ch?.offset, cIdx + 1, 1, 512)),
         resolution: res,
         geometryRole: VALID_GEOM_ROLES.has(ch?.geometryRole) ? ch.geometryRole : 'beam',
+        ...(ch?.geometryId ? { geometryId: String(ch.geometryId) } : {}),
         highlightVal: Math.round(toFiniteNumber(ch?.highlightVal, 0, 0, maxDmx)),
         master: VALID_MASTERS.has(ch?.master) ? ch.master : 'None',
         snap: Boolean(ch?.snap),
@@ -888,6 +1018,77 @@ export function migrateProjectData(raw) {
     ? raw.pixelConfig.pixelChannels
     : base.pixelConfig.pixelChannels;
 
+  const rawNodes = Array.isArray(raw?.customConfig?.nodes) ? raw.customConfig.nodes : [];
+  const sanitizedCustomNodes =
+    rawNodes.length > 0
+      ? rawNodes.map((n, nIdx) => {
+          const nType = VALID_CUSTOM_NODE_TYPES.has(n?.type) ? n.type : 'geometry';
+          const nPart = n?.part || {};
+          return {
+            id: String(n?.id || `node_${nIdx + 1}`),
+            name: String(n?.name ?? (nIdx === 0 ? 'Body' : `Part${nIdx}`)),
+            type: nType,
+            parentId: nIdx === 0 || n?.parentId == null || n?.parentId === '' ? null : String(n.parentId),
+            positionMm: {
+              x: toFiniteNumber(n?.positionMm?.x, 0),
+              y: toFiniteNumber(n?.positionMm?.y, 0),
+              z: toFiniteNumber(n?.positionMm?.z, 0),
+            },
+            rotationDeg: {
+              x: toFiniteNumber(n?.rotationDeg?.x, 0, -360, 360),
+              y: toFiniteNumber(n?.rotationDeg?.y, 0, -360, 360),
+              z: toFiniteNumber(n?.rotationDeg?.z, 0, -360, 360),
+            },
+            part: {
+              hasModel: nPart.hasModel !== undefined ? Boolean(nPart.hasModel) : nType !== 'beam',
+              source: nPart.source === 'custom' ? 'custom' : 'template',
+              templateShape: String(nPart.templateShape || (nType === 'display' ? 'panel' : 'box')),
+              sizeMm: {
+                x: toFiniteNumber(nPart.sizeMm?.x, 250, 1),
+                y: toFiniteNumber(nPart.sizeMm?.y, 200, 1),
+                z: toFiniteNumber(nPart.sizeMm?.z, 200, 1),
+              },
+              customGlbBase64: typeof nPart.customGlbBase64 === 'string' ? nPart.customGlbBase64 : '',
+              customFileName: String(nPart.customFileName || ''),
+              originSnap: VALID_ORIGIN_SNAPS.has(nPart.originSnap) ? nPart.originSnap : 'top',
+              offsetMm: {
+                x: toFiniteNumber(nPart.offsetMm?.x, 0),
+                y: toFiniteNumber(nPart.offsetMm?.y, 0),
+                z: toFiniteNumber(nPart.offsetMm?.z, 0),
+              },
+              rotationDeg: {
+                x: toFiniteNumber(nPart.rotationDeg?.x, 0),
+                y: toFiniteNumber(nPart.rotationDeg?.y, 0),
+                z: toFiniteNumber(nPart.rotationDeg?.z, 0),
+              },
+              customSizeMm: nPart.customSizeMm
+                ? {
+                    x: toFiniteNumber(nPart.customSizeMm.x, 100, 1),
+                    y: toFiniteNumber(nPart.customSizeMm.y, 100, 1),
+                    z: toFiniteNumber(nPart.customSizeMm.z, 100, 1),
+                  }
+                : null,
+              vertexCount: toFiniteNumber(nPart.vertexCount, 0, 0),
+            },
+            beam: {
+              lampType: VALID_LAMP_TYPES.has(n?.beam?.lampType) ? n.beam.lampType : 'LED',
+              beamType: VALID_BEAM_TYPES.has(n?.beam?.beamType) ? n.beam.beamType : 'Wash',
+              beamAngle: toFiniteNumber(n?.beam?.beamAngle, 20, 1, 170),
+              fieldAngle: toFiniteNumber(n?.beam?.fieldAngle, 30, 1, 175),
+              beamRadius: toFiniteNumber(n?.beam?.beamRadius, 30, 2, 500),
+              throwRatio: toFiniteNumber(n?.beam?.throwRatio, 1.5, 0.1, 20),
+              rectangleRatio: toFiniteNumber(n?.beam?.rectangleRatio, 1.7778, 0.1, 10),
+              powerConsumption: toFiniteNumber(n?.beam?.powerConsumption, 100, 0),
+              luminousFlux: toFiniteNumber(n?.beam?.luminousFlux, 3000, 1),
+              colorTemperature: toFiniteNumber(n?.beam?.colorTemperature, 6000, 1000, 15000),
+            },
+            display: {
+              textureName: String(n?.display?.textureName || ''),
+            },
+          };
+        })
+      : base.customConfig.nodes;
+
   const project = {
     version: CURRENT_PROJECT_VERSION,
     templateId,
@@ -920,6 +1121,9 @@ export function migrateProjectData(raw) {
       hasTilt: raw?.washConfig?.hasTilt !== undefined ? Boolean(raw.washConfig.hasTilt) : base.washConfig.hasTilt,
       pixelMode: Boolean(raw?.washConfig?.pixelMode),
       lensCount: Math.round(toFiniteNumber(raw?.washConfig?.lensCount, base.washConfig.lensCount, 1, 64)),
+    },
+    customConfig: {
+      nodes: sanitizedCustomNodes,
     },
     pixelConfig: {
       pixelCount: Math.round(toFiniteNumber(raw?.pixelConfig?.pixelCount, base.pixelConfig.pixelCount, 1, 300)),

@@ -53,7 +53,15 @@ export function renderStep1(container, project, actions) {
 
     <div class="section-box">
       <h2 class="section-title">3. 全体サイズ [mm] ・重量・消費電力</h2>
-      <p class="hint-text">マニュアルに記載の外寸（mm）を入れると、テンプレート全体の大きさが同倍率で実機に揃います。</p>
+      <p class="hint-text">${
+        project.templateId === 'custom'
+          ? '自由構成では、パーツごとの寸法・向き・光源設定は Step 2 で設定します。'
+          : 'マニュアルに記載の外寸（mm）を入れると、テンプレート全体の大きさが同倍率で実機に揃います。'
+      }</p>
+      ${
+        project.templateId === 'custom'
+          ? ''
+          : `
       <div class="form-grid-3">
         <label class="field">
           <span class="field-label">幅 X [mm]</span>
@@ -68,7 +76,9 @@ export function renderStep1(container, project, actions) {
           <input type="number" min="1" step="1" data-num="dimensionsMm.z" value="${dimensionsMm.z}" />
         </label>
       </div>
-      <div class="form-grid" style="margin-top: 10px;">
+      `
+      }
+      <div class="form-grid" style="margin-top: ${project.templateId === 'custom' ? '0' : '10px'};">
         <label class="field">
           <span class="field-label">本体重量 [kg]</span>
           <input type="number" min="0" step="0.1" data-num="meta.weightKg" value="${meta.weightKg}" />

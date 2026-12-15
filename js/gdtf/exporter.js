@@ -12,8 +12,10 @@ import {
   disposeObject3D,
   exportObject3DToGlb,
   getEffectivePixelCount,
+  isCustomProject,
   isPixelProject,
   isWashBarProject,
+  resolveCustomNodes,
 } from './modelBuilder.js';
 import { dataUrlToUint8Array, ensurePngDataUrl, generateNumberedGoboDataUrl } from './goboGenerator.js';
 import { sanitizeArchiveFileNamePart, sanitizeGdtfName } from './sanitize.js';
@@ -36,11 +38,25 @@ export async function buildGdtfPackage(project) {
   // 2. 3Dモデル (.glb) を生成して models/gltf/ に格納
   let totalVertexCount = 0;
   const modelsFolder = zip.folder('models').folder('gltf');
-  const isPixel = isPixelProject(project);
-  const isWashBar = isWashBarProject(project);
+  const isCustom = isCustomProject(project);
+  const isPixel = !isCustom && isPixelProject(project);
+  const isWashBar = !isCustom && isWashBarProject(project);
   const lensCount = getEffectivePixelCount(project);
 
-  if (layout.isMoving) {
+  if (isCustom) {
+    const customTree = resolveCustomNodes(project);
+    for (const node of customTree.resolvedList) {
+      if (!node.hasModel) continue;
+      const obj = await buildPartObject3D(node.raw?.part, node.sizeM);
+      try {
+        totalVertexCount += countVertices(obj);
+        const glbBytes = await exportObject3DToGlb(obj);
+        modelsFolder.file(`${node.modelFile}.glb`, glbBytes);
+      } finally {
+        disposeObject3D(obj);
+      }
+    }
+  } else if (layout.isMoving) {
     const partDefs = [
       { key: 'base', fileName: 'base.glb', config: project.models?.parts?.base, sizeM: layout.parts.base.sizeM },
       { key: 'yoke', fileName: 'yoke.glb', config: project.models?.parts?.yoke, sizeM: layout.parts.yoke.sizeM },

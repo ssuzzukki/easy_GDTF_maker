@@ -5,6 +5,7 @@
 
 import {
   escapeXml,
+  eulerXyzDegToRot3x3,
   formatDmxValue,
   formatFloat,
   formatGdtfMatrix,
@@ -20,7 +21,10 @@ import {
   computeFixtureLayout,
   computePixelModelSizeM,
   getEffectivePixelCount,
+  isCustomProject,
   isPixelProject,
+  resolveCustomChannelTargetNode,
+  resolveCustomNodes,
   resolveEffectiveGeometryRole,
 } from './modelBuilder.js';
 
@@ -29,15 +33,30 @@ import {
  * @returns {{ xml: string, wheelImages: Array<{ resourceName: string, slotName: string, label: string, dataUrl: string, isAutoNumbered: boolean }> }}
  */
 export function buildGdtfDescriptionXml(project) {
-  const layout = computeFixtureLayout(project);
-  const isPixel = isPixelProject(project);
-  const isTiltBar = !layout.isMoving && layout.hasTilt;
+  const isCustom = isCustomProject(project);
+  const customTree = isCustom ? resolveCustomNodes(project) : null;
+  const layout = isCustom ? null : computeFixtureLayout(project);
+  const isPixel = !isCustom && isPixelProject(project);
+  const isTiltBar = !isCustom && !layout.isMoving && layout.hasTilt;
   const usedModelNames = new Set();
   const usedGeomNames = new Set();
 
   // 1. モデル名の確定（.glb 同梱時は組込プリミティブ上書きを防ぐため Undefined を指定）
   const modelEntries = [];
-  if (layout.isMoving) {
+  if (isCustom && customTree) {
+    for (const node of customTree.resolvedList) {
+      usedGeomNames.add(node.safeName);
+      if (node.hasModel) {
+        modelEntries.push({
+          key: node.id,
+          name: node.modelName,
+          file: node.modelFile,
+          primitiveType: 'Undefined',
+          sizeM: node.sizeM,
+        });
+      }
+    }
+  } else if (layout.isMoving) {
     modelEntries.push({
       key: 'base',
       name: makeUniqueName('Base', usedModelNames),
@@ -96,12 +115,19 @@ export function buildGdtfDescriptionXml(project) {
   }
 
   // 2. Geometry 名の確定と役割マッピング
-  const geomNames = {
-    root: makeUniqueName(layout.isMoving || isTiltBar ? 'Base' : 'Body', usedGeomNames),
-    yoke: layout.isMoving ? makeUniqueName('Yoke', usedGeomNames) : null,
-    head: layout.isMoving || isTiltBar ? makeUniqueName('Head', usedGeomNames) : null,
-    beam: isPixel ? makeUniqueName('Pixel', usedGeomNames) : makeUniqueName('Beam', usedGeomNames),
-  };
+  const geomNames = isCustom
+    ? {
+        root: customTree?.rootNode?.safeName || makeUniqueName('Body', usedGeomNames),
+        yoke: null,
+        head: null,
+        beam: null,
+      }
+    : {
+        root: makeUniqueName(layout.isMoving || isTiltBar ? 'Base' : 'Body', usedGeomNames),
+        yoke: layout.isMoving ? makeUniqueName('Yoke', usedGeomNames) : null,
+        head: layout.isMoving || isTiltBar ? makeUniqueName('Head', usedGeomNames) : null,
+        beam: isPixel ? makeUniqueName('Pixel', usedGeomNames) : makeUniqueName('Beam', usedGeomNames),
+      };
 
   // ピクセル制御時はモードごとの共通 ch 数に応じてルート/ヘッド Geometry を分離できるようにマップ化
   const pixelRootGroups = []; // [{ commonChCount, rootGeomName, headGeomName }]
@@ -129,7 +155,10 @@ export function buildGdtfDescriptionXml(project) {
     }
   }
 
-  const resolveGeomName = (role, mode = null) => {
+  const resolveGeomName = (role, mode = null, ch = null) => {
+    if (isCustom && customTree) {
+      return resolveCustomChannelTargetNode(project, ch, customTree)?.safeName || geomNames.root;
+    }
     const effRole = resolveEffectiveGeometryRole(project, role);
     if (isPixel) {
       const grp = mode && modeGroupMap.get(mode);
@@ -216,7 +245,7 @@ export function buildGdtfDescriptionXml(project) {
     for (const ch of mode.channels || []) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const rawAttr = sanitizeGdtfName(sortedFuncs[0]?.attribute, 'NoFeature');
-      const targetGeom = resolveGeomName(ch.geometryRole, mode);
+      const targetGeom = resolveGeomName(ch.geometryRole, mode, ch);
       if (rawAttr !== 'NoFeature') {
         usedGeomAttrs.add(`${targetGeom}::${rawAttr}`);
       }
@@ -225,7 +254,7 @@ export function buildGdtfDescriptionXml(project) {
     for (const ch of mode.channels || []) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const rawAttr = sanitizeGdtfName(sortedFuncs[0]?.attribute, 'NoFeature');
-      let targetGeom = resolveGeomName(ch.geometryRole, mode);
+      let targetGeom = resolveGeomName(ch.geometryRole, mode, ch);
 
       if (rawAttr === 'NoFeature') {
         if (!usedGeomAttrs.has(`${targetGeom}::NoFeature`)) {
@@ -378,18 +407,7 @@ export function buildGdtfDescriptionXml(project) {
   lines.push('    </Models>');
 
   // (5) Geometries
-  const beam = project.beam;
-  const beamRadiusM = Math.max(0.002, mmToMeters(beam.beamRadius ?? 30));
-  const beamAttrs =
-    `LampType="${escapeXml(beam.lampType || 'LED')}" ` +
-    `PowerConsumption="${formatFloat(beam.powerConsumption ?? 20, 1)}" ` +
-    `LuminousFlux="${formatFloat(beam.luminousFlux ?? 1000, 1)}" ` +
-    `ColorTemperature="${formatFloat(beam.colorTemperature ?? 6000, 0)}" ` +
-    `BeamAngle="${formatFloat(beam.beamAngle ?? 15, 2)}" ` +
-    `FieldAngle="${formatFloat(Math.max(beam.beamAngle ?? 15, beam.fieldAngle ?? 25), 2)}" ` +
-    `BeamRadius="${formatFloat(beamRadiusM, 4)}" ` +
-    `BeamType="${escapeXml(beam.beamType || 'Wash')}" ` +
-    `ColorRenderingIndex="80"`;
+  const beamAttrs = buildBeamAttributes(project.beam);
 
   lines.push('    <Geometries>');
   const rootIdentityPos = formatGdtfMatrix(0, 0, 0);
@@ -398,7 +416,53 @@ export function buildGdtfDescriptionXml(project) {
       lines.push(`${indent}<Geometry Name="${escapeXml(ugName)}" Position="${rootIdentityPos}" />`);
     }
   };
-  if (layout.isMoving) {
+  if (isCustom && customTree?.rootNode) {
+    const emitCustomNodeXml = (node, indent, isRoot = false) => {
+      const pos = node.raw?.positionMm || { x: 0, y: 0, z: 0 };
+      const rot = node.raw?.rotationDeg || { x: 0, y: 0, z: 0 };
+      const rot3x3 = isRoot ? null : eulerXyzDegToRot3x3(rot.x, rot.y, rot.z);
+      const posAttr = isRoot
+        ? rootIdentityPos
+        : formatGdtfMatrix(mmToMeters(pos.x), mmToMeters(pos.y), mmToMeters(pos.z), rot3x3);
+      const modelAttr = node.hasModel ? ` Model="${escapeXml(node.modelName)}"` : '';
+
+      const tagName =
+        node.type === 'axis'
+          ? 'Axis'
+          : node.type === 'beam'
+            ? 'Beam'
+            : node.type === 'display'
+              ? 'Display'
+              : 'Geometry';
+
+      let extraAttrs = '';
+      if (node.type === 'beam') {
+        extraAttrs = ` ${buildBeamAttributes(node.raw?.beam || project.beam)}`;
+      } else if (node.type === 'display' && node.raw?.display?.textureName?.trim()) {
+        const tex = node.raw.display.textureName.trim();
+        extraAttrs = ` Texture="${escapeXml(tex)}"`;
+      }
+
+      const hasExtraUnused = isRoot && (extraUnusedGeomsByParent.get(node.safeName) || []).length > 0;
+      const hasChildren = node.children.length > 0 || hasExtraUnused;
+      const openLine = `${indent}<${tagName} Name="${escapeXml(node.safeName)}"${modelAttr} Position="${posAttr}"${extraAttrs}`;
+
+      if (!hasChildren) {
+        lines.push(`${openLine} />`);
+        return;
+      }
+      lines.push(`${openLine}>`);
+      for (const child of node.children) {
+        emitCustomNodeXml(child, `${indent}  `, false);
+      }
+      if (isRoot) {
+        appendExtraUnusedGeoms(node.safeName, `${indent}  `);
+      }
+      lines.push(`${indent}</${tagName}>`);
+    };
+
+    emitCustomNodeXml(customTree.rootNode, '      ', true);
+  } else if (layout.isMoving) {
     const baseModel = modelEntries.find((m) => m.key === 'base').name;
     const yokeModel = modelEntries.find((m) => m.key === 'yoke').name;
     const headModel = modelEntries.find((m) => m.key === 'head').name;
@@ -502,7 +566,7 @@ export function buildGdtfDescriptionXml(project) {
     // 共通チャンネル / 通常チャンネルを出力
     const modeResolved = resolvedGeomByMode.get(mode);
     for (const ch of mode.channels || []) {
-      const targetGeom = modeResolved?.get(ch) || resolveGeomName(ch.geometryRole, mode);
+      const targetGeom = modeResolved?.get(ch) || resolveGeomName(ch.geometryRole, mode, ch);
       emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, {
         dmxBreak: '1',
       });
@@ -682,6 +746,28 @@ function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
     }
   }
   return result;
+}
+
+function buildBeamAttributes(beam = {}) {
+  const beamRadiusM = Math.max(0.002, mmToMeters(beam.beamRadius ?? 30));
+  const beamType = beam.beamType || 'Wash';
+  const rectAttrs =
+    beamType === 'Rectangle'
+      ? `ThrowRatio="${formatFloat(Math.max(0.1, beam.throwRatio ?? 1.5), 4)}" ` +
+        `RectangleRatio="${formatFloat(Math.max(0.1, beam.rectangleRatio ?? 1.7778), 4)}" `
+      : '';
+  return (
+    `LampType="${escapeXml(beam.lampType || 'LED')}" ` +
+    `PowerConsumption="${formatFloat(beam.powerConsumption ?? 20, 1)}" ` +
+    `LuminousFlux="${formatFloat(beam.luminousFlux ?? 1000, 1)}" ` +
+    `ColorTemperature="${formatFloat(beam.colorTemperature ?? 6000, 0)}" ` +
+    `BeamAngle="${formatFloat(beam.beamAngle ?? 15, 2)}" ` +
+    `FieldAngle="${formatFloat(Math.max(beam.beamAngle ?? 15, beam.fieldAngle ?? 25), 2)}" ` +
+    rectAttrs +
+    `BeamRadius="${formatFloat(beamRadiusM, 4)}" ` +
+    `BeamType="${escapeXml(beamType)}" ` +
+    `ColorRenderingIndex="80"`
+  );
 }
 
 function countModeChannels(channels) {

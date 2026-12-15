@@ -9,8 +9,11 @@ import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolve
 import {
   getEffectivePixelCount,
   hasTiltAxis,
+  isCustomProject,
   isPixelProject,
   isWashBarProject,
+  resolveCustomChannelTargetNode,
+  resolveCustomNodes,
   resolveEffectiveGeometryRole,
 } from '../gdtf/modelBuilder.js';
 import { convertImageFileToGoboPng, generateNumberedGoboDataUrl } from '../gdtf/goboGenerator.js';
@@ -38,15 +41,53 @@ export function resetStep3UiState() {
   attrSearchQuery = '';
 }
 
+function pickCustomTargetNodeId(project, attrName, channels = []) {
+  const tree = resolveCustomNodes(project);
+  if (!tree.rootNode) return '';
+  const usedByAttr = (targetAttr) => {
+    const ids = new Set();
+    for (const ch of channels || []) {
+      const sorted = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+      if (sorted[0]?.attribute === targetAttr) {
+        const node = resolveCustomChannelTargetNode(project, ch, tree);
+        if (node) ids.add(node.id);
+      }
+    }
+    return ids;
+  };
+  if (attrName === 'Pan') {
+    const tiltIds = usedByAttr('Tilt');
+    const panAxis =
+      tree.resolvedList.find((n) => n.type === 'axis' && /pan|yoke/i.test(n.safeName)) ||
+      tree.resolvedList.find((n) => n.type === 'axis' && !tiltIds.has(n.id)) ||
+      tree.resolvedList.find((n) => n.type === 'axis');
+    return panAxis?.id || tree.rootNode.id;
+  }
+  if (attrName === 'Tilt') {
+    const panIds = usedByAttr('Pan');
+    const tiltAxis =
+      tree.resolvedList.find((n) => n.type === 'axis' && /tilt|head/i.test(n.safeName)) ||
+      tree.resolvedList.find((n) => n.type === 'axis' && !panIds.has(n.id)) ||
+      tree.resolvedList.find((n) => n.type === 'axis');
+    return tiltAxis?.id || tree.rootNode.id;
+  }
+  if (/^(Dimmer|ColorAdd_|Shutter|Strobe|Zoom|Focus|Gobo|Color\d|Prism|Iris)/i.test(attrName || '')) {
+    const beamNode =
+      tree.resolvedList.find((n) => n.type === 'beam') || tree.resolvedList.find((n) => n.type === 'display');
+    return beamNode?.id || tree.rootNode.id;
+  }
+  return tree.rootNode.id;
+}
+
 export function renderStep3(container, project, actions) {
   if (!project.dmxModes || project.dmxModes.length === 0) {
     project.dmxModes = [{ id: 'mode_1', name: 'Standard', channels: [] }];
   }
   if (activeModeIndex >= project.dmxModes.length) activeModeIndex = 0;
   const activeMode = project.dmxModes[activeModeIndex];
-  const isPixel = isPixelProject(project);
-  const isWashBar = isWashBarProject(project);
-  const hasTilt = hasTiltAxis(project);
+  const isCustom = isCustomProject(project);
+  const isPixel = !isCustom && isPixelProject(project);
+  const hasTilt = !isCustom && hasTiltAxis(project);
   const isMoving = project.templateId === 'moving_head';
 
   container.innerHTML = `
@@ -123,7 +164,7 @@ export function renderStep3(container, project, actions) {
         </button>
       </div>
       <div id="channelListHost">
-        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel }, project)}
+        ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel, isCustom }, project)}
       </div>
     </div>
 
@@ -248,11 +289,12 @@ function renderPixelConfigHtml(project, activeMode) {
 }
 
 function renderChannelsHtml(channels, wheels, flags, project = null) {
-  const { isMoving = false, hasTilt = false, isPixel = false } = flags || {};
+  const { isMoving = false, hasTilt = false, isPixel = false, isCustom = false } = flags || {};
   if (channels.length === 0) {
     return '<p class="hint-text">チャンネルがまだありません。上の機能パレットから追加してください。</p>';
   }
 
+  const customTree = isCustom && project ? resolveCustomNodes(project) : null;
   const sorted = [...channels].sort((a, b) => (a.offset || 0) - (b.offset || 0));
   return sorted
     .map((ch) => {
@@ -261,7 +303,8 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
       const chEnd = res === 2 ? `${ch.offset},${ch.offset + 1}` : `${ch.offset}`;
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const isReserved = sortedFuncs.length === 1 && sortedFuncs[0].attribute === 'NoFeature';
-      const effectiveRole = project ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
+      const customTarget = isCustom && customTree ? resolveCustomChannelTargetNode(project, ch, customTree) : null;
+      const effectiveRole = project && !isCustom ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
       return `
         <div class="dmx-channel-card" data-ch-card="${ch.id}">
           <div class="dmx-channel-head">
@@ -280,27 +323,35 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
                   : `
                 <select data-ch-geom="${ch.id}" class="select-compact">
                   ${
-                    isMoving
-                      ? `
+                    isCustom && customTree
+                      ? customTree.resolvedList
+                          .map((n) => {
+                            const tLbl =
+                              n.type === 'axis' ? '回転軸' : n.type === 'beam' ? '光源' : n.type === 'display' ? '映像面' : 'パーツ';
+                            return `<option value="${escapeXml(n.id)}" ${n.id === customTarget?.id ? 'selected' : ''}>${escapeXml(n.safeName)} (${tLbl})</option>`;
+                          })
+                          .join('')
+                      : isMoving
+                        ? `
                     <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
                     <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
                     <option value="yoke" ${effectiveRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
                     <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
-                      : hasTilt && isPixel
-                        ? `
+                        : hasTilt && isPixel
+                          ? `
                     <option value="root" ${effectiveRole !== 'head' ? 'selected' : ''}>Base (土台・共通)</option>
                     <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
-                        : hasTilt
-                          ? `
+                          : hasTilt
+                            ? `
                     <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
                     <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
                     <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
                   `
-                          : isPixel
-                            ? `<option value="root" selected>Body (本体・共通)</option>`
-                            : `
+                            : isPixel
+                              ? `<option value="root" selected>Body (本体・共通)</option>`
+                              : `
                     <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
                     <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Body (本体)</option>
                   `
@@ -686,27 +737,37 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const pItem = FUNCTION_PALETTE.find((x) => x.id === btn.getAttribute('data-palette'));
       if (!pItem) return;
       const nextOffset = getNextFreeOffset(activeMode.channels);
-      const role = resolveEffectiveGeometryRole(project, pItem.geometryRole);
-      const resolvedAttr = pickNonDuplicateAttribute(project, activeMode.channels, role, pItem.attribute, actions.showToast);
+      const isCustom = isCustomProject(project);
+      const roleOrNodeId = isCustom
+        ? pickCustomTargetNodeId(project, pItem.attribute, activeMode.channels)
+        : resolveEffectiveGeometryRole(project, pItem.geometryRole);
+      const resolvedAttr = pickNonDuplicateAttribute(
+        project,
+        activeMode.channels,
+        roleOrNodeId,
+        pItem.attribute,
+        actions.showToast,
+      );
 
+      let newCh;
       if (pItem.needsWheelKind) {
         const matchedWheel = (project.wheels || []).find((w) => w.type === pItem.needsWheelKind);
-        activeMode.channels.push(createWheelChannel(nextOffset, resolvedAttr, role, matchedWheel?.id || ''));
+        newCh = createWheelChannel(nextOffset, resolvedAttr, isCustom ? 'beam' : roleOrNodeId, matchedWheel?.id || '');
       } else {
-        activeMode.channels.push(
-          createSimpleChannel(
-            nextOffset,
-            resolvedAttr,
-            role,
-            pItem.resolution,
-            pItem.defaultVal,
-            pItem.highlightVal,
-            pItem.physicalFrom,
-            pItem.physicalTo,
-            pItem.master || 'None',
-          ),
+        newCh = createSimpleChannel(
+          nextOffset,
+          resolvedAttr,
+          isCustom ? 'beam' : roleOrNodeId,
+          pItem.resolution,
+          pItem.defaultVal,
+          pItem.highlightVal,
+          pItem.physicalFrom,
+          pItem.physicalTo,
+          pItem.master || 'None',
         );
       }
+      if (isCustom) newCh.geometryId = roleOrNodeId;
+      activeMode.channels.push(newCh);
       actions.onSoftChange();
       actions.rerenderCurrentStep();
     });
@@ -766,7 +827,11 @@ function bindDmxEvents(container, project, activeMode, actions) {
     sel.addEventListener('change', () => {
       const ch = findCh(sel.getAttribute('data-ch-geom'));
       if (ch) {
-        ch.geometryRole = sel.value;
+        if (isCustomProject(project)) {
+          ch.geometryId = sel.value;
+        } else {
+          ch.geometryRole = sel.value;
+        }
         actions.onSoftChange();
       }
     });
@@ -795,9 +860,12 @@ function bindDmxEvents(container, project, activeMode, actions) {
       }
     }
     let added = 0;
+    const rootNodeId = isCustomProject(project) ? resolveCustomNodes(project).rootNode?.id || '' : '';
     for (let i = 1; i <= maxCh; i += 1) {
       if (!used.has(i)) {
-        activeMode.channels.push(createSimpleChannel(i, 'NoFeature', 'root', 1, 0, 0, 0, 1));
+        const gapCh = createSimpleChannel(i, 'NoFeature', 'root', 1, 0, 0, 0, 1);
+        if (rootNodeId) gapCh.geometryId = rootNodeId;
+        activeMode.channels.push(gapCh);
         added += 1;
       }
     }
@@ -818,6 +886,9 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const maxDmx = ch.resolution === 2 ? 65535 : 255;
       if (action === 'reserve') {
         ch.geometryRole = 'root';
+        if (isCustomProject(project)) {
+          ch.geometryId = resolveCustomNodes(project).rootNode?.id || ch.geometryId;
+        }
         ch.highlightVal = 0;
         ch.master = 'None';
         ch.functions = [
@@ -1094,11 +1165,22 @@ function renderAttrSearchResults(container, project, activeMode, actions) {
     item.addEventListener('click', () => {
       const attrName = item.getAttribute('data-pick-attr');
       const nextOffset = getNextFreeOffset(activeMode.channels);
-      const isPixel = isPixelProject(project);
+      const isCustom = isCustomProject(project);
+      const isPixel = !isCustom && isPixelProject(project);
       const rawRole = attrName === 'Pan' ? 'yoke' : attrName === 'Tilt' ? 'head' : isPixel ? 'root' : 'beam';
-      const role = resolveEffectiveGeometryRole(project, rawRole);
-      const resolvedAttr = pickNonDuplicateAttribute(project, activeMode.channels, role, attrName, actions.showToast);
-      activeMode.channels.push(createSimpleChannel(nextOffset, resolvedAttr, role, 1, 0, 0, 0, 1));
+      const roleOrNodeId = isCustom
+        ? pickCustomTargetNodeId(project, attrName, activeMode.channels)
+        : resolveEffectiveGeometryRole(project, rawRole);
+      const resolvedAttr = pickNonDuplicateAttribute(
+        project,
+        activeMode.channels,
+        roleOrNodeId,
+        attrName,
+        actions.showToast,
+      );
+      const newCh = createSimpleChannel(nextOffset, resolvedAttr, isCustom ? 'beam' : roleOrNodeId, 1, 0, 0, 0, 1);
+      if (isCustom) newCh.geometryId = roleOrNodeId;
+      activeMode.channels.push(newCh);
       actions.onSoftChange();
       actions.rerenderCurrentStep();
     });
@@ -1106,14 +1188,22 @@ function renderAttrSearchResults(container, project, activeMode, actions) {
 }
 
 /**
- * 同じ実効部位(role)で同一 Attribute が重複しないように、番号付き属性(例: ColorMacro1 -> ColorMacro2)を自動繰り上げする
+ * 同じ実効部位(role / nodeId)で同一 Attribute が重複しないように、番号付き属性(例: ColorMacro1 -> ColorMacro2)を自動繰り上げする
  */
-function pickNonDuplicateAttribute(project, channels, role, baseAttr, showToast) {
+function pickNonDuplicateAttribute(project, channels, roleOrNodeId, baseAttr, showToast) {
   if (baseAttr === 'NoFeature') return 'NoFeature';
-  const effectiveTargetRole = resolveEffectiveGeometryRole(project, role);
+  const isCustom = isCustomProject(project);
+  const customTree = isCustom ? resolveCustomNodes(project) : null;
+  const effectiveTarget = isCustom
+    ? customTree?.nodeMap?.get(roleOrNodeId)?.id || customTree?.rootNode?.id || ''
+    : resolveEffectiveGeometryRole(project, roleOrNodeId);
+
   const isUsed = (attr) =>
     channels.some((c) => {
-      if (resolveEffectiveGeometryRole(project, c.geometryRole) !== effectiveTargetRole) return false;
+      const cTarget = isCustom
+        ? resolveCustomChannelTargetNode(project, c, customTree)?.id || ''
+        : resolveEffectiveGeometryRole(project, c.geometryRole);
+      if (cTarget !== effectiveTarget) return false;
       const sortedFuncs = [...(c.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       return (sortedFuncs[0]?.attribute || '') === attr;
     });

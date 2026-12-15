@@ -4,7 +4,14 @@
  */
 
 import { hasInvalidGdtfNameChars, sanitizeGdtfName } from './sanitize.js';
-import { getEffectivePixelCount, isPixelProject, resolveEffectiveGeometryRole } from './modelBuilder.js';
+import {
+  getEffectivePixelCount,
+  isCustomProject,
+  isPixelProject,
+  resolveCustomChannelTargetNode,
+  resolveCustomNodes,
+  resolveEffectiveGeometryRole,
+} from './modelBuilder.js';
 
 /**
  * プロジェクトを検証し、errors（出力前に修正推奨）と warnings（注意喚起）を返す
@@ -12,7 +19,9 @@ import { getEffectivePixelCount, isPixelProject, resolveEffectiveGeometryRole } 
 export function validateProject(project, totalVertexCount = 0) {
   const errors = [];
   const warnings = [];
-  const isPixel = isPixelProject(project);
+  const isCustom = isCustomProject(project);
+  const customTree = isCustom ? resolveCustomNodes(project) : null;
+  const isPixel = !isCustom && isPixelProject(project);
 
   // 1. 基本メタデータと Annex C Name 制約
   if (!project.meta?.manufacturer?.trim()) {
@@ -27,16 +36,57 @@ export function validateProject(project, totalVertexCount = 0) {
   }
 
   // 2. 寸法・ビームチェック
-  const dims = project.dimensionsMm || {};
-  if ((dims.x || 0) <= 0 || (dims.y || 0) <= 0 || (dims.z || 0) <= 0) {
-    errors.push('全体サイズ（X / Y / Z mm）は 1mm 以上の値を入力してください。');
-  }
-  const beamAngle = Number(project.beam?.beamAngle ?? 15);
-  const fieldAngle = Number(project.beam?.fieldAngle ?? 25);
-  if (fieldAngle < beamAngle) {
-    warnings.push(
-      `FieldAngle (${fieldAngle}°) が BeamAngle (${beamAngle}°) より小さいため、書き出し時は BeamAngle と同じ ${beamAngle}° に自動補正されます。`,
-    );
+  if (isCustom) {
+    if (!customTree || customTree.resolvedList.length === 0) {
+      errors.push('自由構成パーツが1つもありません。最低1つのルートパーツ（Geometry）が必要です。');
+    } else {
+      for (const node of customTree.resolvedList) {
+        const rawName = node.raw?.name || '';
+        if (!rawName.trim()) {
+          errors.push('名前が空の自由構成パーツがあります。');
+        } else if (hasInvalidGdtfNameChars(rawName)) {
+          warnings.push(
+            `パーツ名「${rawName}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`,
+          );
+        }
+        if (node.hasModel) {
+          const sz = node.raw?.part?.source === 'custom' && node.raw?.part?.customSizeMm ? node.raw.part.customSizeMm : node.raw?.part?.sizeMm;
+          if ((sz?.x || 0) <= 0 || (sz?.y || 0) <= 0 || (sz?.z || 0) <= 0) {
+            errors.push(`パーツ「${node.safeName}」のサイズ（X / Y / Z mm）は 1mm 以上にしてください。`);
+          }
+        }
+        if (node.type === 'beam') {
+          const b = node.raw?.beam || {};
+          const bAng = Number(b.beamAngle ?? 20);
+          const fAng = Number(b.fieldAngle ?? 30);
+          if (fAng < bAng) {
+            warnings.push(
+              `光源「${node.safeName}」の FieldAngle (${fAng}°) が BeamAngle (${bAng}°) より小さいため、書き出し時は ${bAng}° に自動補正されます。`,
+            );
+          }
+          if (b.beamType === 'Rectangle') {
+            if (!(Number(b.throwRatio) > 0)) {
+              errors.push(`光源「${node.safeName}」の ThrowRatio は 0 より大きい値を入力してください。`);
+            }
+            if (!(Number(b.rectangleRatio) > 0)) {
+              errors.push(`光源「${node.safeName}」の RectangleRatio（縦横比）は 0 より大きい値を入力してください。`);
+            }
+          }
+        }
+      }
+    }
+  } else {
+    const dims = project.dimensionsMm || {};
+    if ((dims.x || 0) <= 0 || (dims.y || 0) <= 0 || (dims.z || 0) <= 0) {
+      errors.push('全体サイズ（X / Y / Z mm）は 1mm 以上の値を入力してください。');
+    }
+    const beamAngle = Number(project.beam?.beamAngle ?? 15);
+    const fieldAngle = Number(project.beam?.fieldAngle ?? 25);
+    if (fieldAngle < beamAngle) {
+      warnings.push(
+        `FieldAngle (${fieldAngle}°) が BeamAngle (${beamAngle}°) より小さいため、書き出し時は BeamAngle と同じ ${beamAngle}° に自動補正されます。`,
+      );
+    }
   }
 
   // 3. 3Dモデルの頂点数警告（GDTF 1.2 推奨上限 1,200 頂点）
@@ -79,6 +129,7 @@ export function validateProject(project, totalVertexCount = 0) {
 
     const usedOffsets = new Map(); // offset -> label
     const usedGeomAttrCombos = new Map(); // `${effectiveRole}::${primaryAttr}` -> chLabel
+    const customAxisPanTilt = new Map(); // nodeId -> { node, hasPan, hasTilt }
     let maxCh = 0;
 
     for (const ch of mode.channels || []) {
@@ -104,7 +155,13 @@ export function validateProject(project, totalVertexCount = 0) {
         errors.push(`モード「${mode.name}」の CH${start} に機能が設定されていません。`);
       } else {
         const primaryAttr = sanitizeGdtfName(funcs[0].attribute, 'NoFeature');
-        const effectiveRole = resolveEffectiveGeometryRole(project, ch.geometryRole);
+        const customNode = isCustom ? resolveCustomChannelTargetNode(project, ch, customTree) : null;
+        if (isCustom && ch.geometryId && !customTree?.nodeMap?.has(ch.geometryId)) {
+          errors.push(`モード「${mode.name}」CH${start} の割り当て先パーツが存在しません（Step 3 で部位を選び直してください）。`);
+        }
+        const effectiveRole = isCustom
+          ? customNode?.safeName || 'Body'
+          : resolveEffectiveGeometryRole(project, ch.geometryRole);
         const comboKey = `${effectiveRole}::${primaryAttr}`;
         if (primaryAttr !== 'NoFeature') {
           if (usedGeomAttrCombos.has(comboKey)) {
@@ -116,15 +173,30 @@ export function validateProject(project, totalVertexCount = 0) {
             usedGeomAttrCombos.set(comboKey, `CH${start}`);
           }
         }
-        if (primaryAttr === 'Pan' && effectiveRole !== 'yoke') {
-          warnings.push(
-            `モード「${mode.name}」CH${start} の Pan が回転軸 (yoke) 以外の部位 (${effectiveRole}) に割り当てられています（非回転モデルでは Pan 動作しません）。`,
-          );
-        }
-        if (primaryAttr === 'Tilt' && effectiveRole !== 'head') {
-          warnings.push(
-            `モード「${mode.name}」CH${start} の Tilt がチルト軸 (head) 以外の部位 (${effectiveRole}) に割り当てられています（チルトなし構成では Tilt 動作しません）。`,
-          );
+        if (isCustom) {
+          if ((primaryAttr === 'Pan' || primaryAttr === 'Tilt') && customNode) {
+            if (customNode.type !== 'axis') {
+              warnings.push(
+                `モード「${mode.name}」CH${start} の ${primaryAttr} が回転軸 (Axis) 以外のパーツ (${effectiveRole}) に割り当てられています（回転しない部位では動作しません）。`,
+              );
+            } else {
+              const entry = customAxisPanTilt.get(customNode.id) || { node: customNode, hasPan: false, hasTilt: false };
+              if (primaryAttr === 'Pan') entry.hasPan = true;
+              if (primaryAttr === 'Tilt') entry.hasTilt = true;
+              customAxisPanTilt.set(customNode.id, entry);
+            }
+          }
+        } else {
+          if (primaryAttr === 'Pan' && effectiveRole !== 'yoke') {
+            warnings.push(
+              `モード「${mode.name}」CH${start} の Pan が回転軸 (yoke) 以外の部位 (${effectiveRole}) に割り当てられています（非回転モデルでは Pan 動作しません）。`,
+            );
+          }
+          if (primaryAttr === 'Tilt' && effectiveRole !== 'head') {
+            warnings.push(
+              `モード「${mode.name}」CH${start} の Tilt がチルト軸 (head) 以外の部位 (${effectiveRole}) に割り当てられています（チルトなし構成では Tilt 動作しません）。`,
+            );
+          }
         }
 
         if ((funcs[0].dmxFrom ?? 0) !== 0) {
@@ -190,6 +262,14 @@ export function validateProject(project, totalVertexCount = 0) {
             );
           }
         }
+      }
+    }
+
+    for (const entry of customAxisPanTilt.values()) {
+      if (entry.hasPan && entry.hasTilt) {
+        warnings.push(
+          `モード「${mode.name}」の回転軸「${entry.node.safeName}」に Pan と Tilt の両方が割り当てられています（通常は Pan 用と Tilt 用の Axis を分けて入れ子にします）。`,
+        );
       }
     }
 

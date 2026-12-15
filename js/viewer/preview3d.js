@@ -14,8 +14,11 @@ import {
   countVertices,
   disposeObject3D,
   getEffectivePixelCount,
+  isCustomProject,
   isPixelProject,
   isWashBarProject,
+  resolveCustomChannelTargetNode,
+  resolveCustomNodes,
 } from '../gdtf/modelBuilder.js';
 import { mmToMeters } from '../gdtf/sanitize.js';
 
@@ -80,6 +83,8 @@ export class FixturePreview3D {
 
     this.yokeGroup = null;
     this.headGroup = null;
+    this.customPanGroups = [];
+    this.customTiltGroups = [];
     this.beamMaterials = [];
     this.currentBuildId = 0;
     this.hasInitializedTarget = false;
@@ -114,17 +119,101 @@ export class FixturePreview3D {
   async updateFromProject(project, options = {}) {
     const { resetTarget = false } = options;
     const buildId = ++this.currentBuildId;
-    const layout = computeFixtureLayout(project);
+    const layout = isCustomProject(project) ? null : computeFixtureLayout(project);
 
     const newGroup = new THREE.Group();
     let newYokeGroup = null;
     let newHeadGroup = null;
+    const newCustomPanGroups = [];
+    const newCustomTiltGroups = [];
     const newBeamMats = [];
     let totalVertices = 0;
 
     const beamColor = new THREE.Color(project.previewTest?.beamColor || '#ffffff');
 
-    if (layout.isMoving) {
+    if (isCustomProject(project)) {
+      const customTree = resolveCustomNodes(project);
+      const panNodeIds = new Set();
+      const tiltNodeIds = new Set();
+      for (const mode of project.dmxModes || []) {
+        for (const ch of mode.channels || []) {
+          const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+          const attr = sortedFuncs[0]?.attribute || '';
+          const target = resolveCustomChannelTargetNode(project, ch, customTree);
+          if (!target) continue;
+          if (attr === 'Pan') panNodeIds.add(target.id);
+          if (attr === 'Tilt') tiltNodeIds.add(target.id);
+        }
+      }
+
+      const buildCustomNodeGroup = async (node, isRoot = false) => {
+        const nodeGroup = new THREE.Group();
+        if (!isRoot) {
+          const pos = node.raw?.positionMm || { x: 0, y: 0, z: 0 };
+          nodeGroup.position.set(mmToMeters(pos.x), mmToMeters(pos.z), -mmToMeters(pos.y));
+          nodeGroup.quaternion.copy(gdtfRotationToThreeQuaternion(node.raw?.rotationDeg));
+        }
+
+        const pivot = new THREE.Group();
+        nodeGroup.add(pivot);
+
+        if (node.type === 'axis') {
+          const isPan = panNodeIds.has(node.id);
+          const isTilt = tiltNodeIds.has(node.id);
+          if (isPan) newCustomPanGroups.push(pivot);
+          if (isTilt) newCustomTiltGroups.push(pivot);
+          if (!isPan && !isTilt) {
+            if (/pan|yoke/i.test(node.safeName)) newCustomPanGroups.push(pivot);
+            else newCustomTiltGroups.push(pivot);
+          }
+        }
+
+        if (node.hasModel) {
+          const partObj = await buildPartObject3D(node.raw?.part, node.sizeM);
+          if (buildId !== this.currentBuildId) {
+            disposeObject3D(partObj);
+            disposeObject3D(nodeGroup);
+            return null;
+          }
+          totalVertices += countVertices(partObj);
+          this.collectLensMaterials(partObj, newBeamMats);
+          pivot.add(partObj);
+        }
+
+        if (node.type === 'beam') {
+          const beamPreview = this.createBeamPreviewObject(node.raw?.beam || project.beam, beamColor, newBeamMats);
+          pivot.add(beamPreview);
+        } else if (node.type === 'display' && !node.hasModel) {
+          const dispMat = new THREE.MeshBasicMaterial({ color: beamColor, side: THREE.DoubleSide });
+          newBeamMats.push(dispMat);
+          const dispW = Math.max(0.05, node.sizeM?.x || 0.32);
+          const dispH = Math.max(0.05, (node.sizeM?.z || 0) > (node.sizeM?.y || 0) ? node.sizeM.z : node.sizeM?.y || 0.2);
+          const dispPlane = new THREE.Mesh(new THREE.PlaneGeometry(dispW, dispH), dispMat);
+          dispPlane.rotation.x = Math.PI / 2;
+          pivot.add(dispPlane);
+        }
+
+        for (const child of node.children) {
+          const childGroup = await buildCustomNodeGroup(child, false);
+          if (!childGroup) {
+            disposeObject3D(nodeGroup);
+            return null;
+          }
+          pivot.add(childGroup);
+        }
+        return nodeGroup;
+      };
+
+      if (customTree.rootNode) {
+        const builtRoot = await buildCustomNodeGroup(customTree.rootNode, true);
+        if (!builtRoot || buildId !== this.currentBuildId) {
+          disposeObject3D(builtRoot);
+          disposeObject3D(newGroup);
+          return null;
+        }
+        newGroup.add(builtRoot);
+      }
+    } else if (layout.isMoving) {
       const baseObj = await buildPartObject3D(project.models?.parts?.base, layout.parts.base.sizeM);
       const yokeObj = await buildPartObject3D(project.models?.parts?.yoke, layout.parts.yoke.sizeM);
       const headObj = await buildPartObject3D(project.models?.parts?.head, layout.parts.head.sizeM);
@@ -297,6 +386,8 @@ export class FixturePreview3D {
     this.fixtureGroup = newGroup;
     this.yokeGroup = newYokeGroup;
     this.headGroup = newHeadGroup;
+    this.customPanGroups = newCustomPanGroups;
+    this.customTiltGroups = newCustomTiltGroups;
     this.beamMaterials = newBeamMats;
     this.scene.add(this.fixtureGroup);
 
@@ -321,13 +412,21 @@ export class FixturePreview3D {
    */
   applyTestTransforms(previewTest) {
     if (!previewTest) return;
+    const panRad = THREE.MathUtils.degToRad(previewTest.panDeg || 0);
+    const tiltRad = THREE.MathUtils.degToRad(previewTest.tiltDeg || 0);
     if (this.yokeGroup) {
       // GDTF Pan = Z軸回転 -> Three.js Y軸回転
-      this.yokeGroup.rotation.y = THREE.MathUtils.degToRad(previewTest.panDeg || 0);
+      this.yokeGroup.rotation.y = panRad;
+    }
+    for (const grp of this.customPanGroups || []) {
+      grp.rotation.y = panRad;
     }
     if (this.headGroup) {
       // GDTF Tilt = X軸回転 -> Three.js X軸回転
-      this.headGroup.rotation.x = THREE.MathUtils.degToRad(previewTest.tiltDeg || 0);
+      this.headGroup.rotation.x = tiltRad;
+    }
+    for (const grp of this.customTiltGroups || []) {
+      grp.rotation.x = tiltRad;
     }
     const color = new THREE.Color(previewTest.beamColor || '#ffffff');
     for (const mat of this.beamMaterials) {
@@ -343,6 +442,34 @@ export class FixturePreview3D {
     const radiusM = Math.max(0.005, mmToMeters(beam.beamRadius ?? 30));
 
     if (beam.beamType === 'None') return group;
+
+    if (beam.beamType === 'Rectangle') {
+      const throwRatio = Math.max(0.2, Number(beam.throwRatio) || 1.5);
+      const rectRatio = Math.max(0.2, Number(beam.rectangleRatio) || 1.7778);
+      const startW = Math.max(0.01, radiusM * 2);
+      const startH = startW / rectRatio;
+
+      const lensMat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+      matCollector.push(lensMat);
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(startW, startH), lensMat);
+      lens.rotation.x = Math.PI / 2;
+      group.add(lens);
+
+      const lengthM = 0.6;
+      const endW = startW + lengthM / throwRatio;
+      const endH = endW / rectRatio;
+      const pyramidGeom = buildRectFrustumGeometry(startW, startH, endW, endH, lengthM);
+      const pyramidMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      matCollector.push(pyramidMat);
+      group.add(new THREE.Mesh(pyramidGeom, pyramidMat));
+      return group;
+    }
 
     // レンズ面の発光ディスク
     const discMat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
@@ -440,4 +567,45 @@ export class FixturePreview3D {
     this.disposeGroup(this.fixtureGroup);
     this.renderer.dispose();
   }
+}
+
+const GDTF_TO_THREE_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
+const THREE_TO_GDTF_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+
+function gdtfRotationToThreeQuaternion(rotDeg) {
+  const rx = THREE.MathUtils.degToRad(rotDeg?.x || 0);
+  const ry = THREE.MathUtils.degToRad(rotDeg?.y || 0);
+  const rz = THREE.MathUtils.degToRad(rotDeg?.z || 0);
+  const mGdtf = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+  const mThree = new THREE.Matrix4().multiplyMatrices(GDTF_TO_THREE_M, mGdtf).multiply(THREE_TO_GDTF_M);
+  return new THREE.Quaternion().setFromRotationMatrix(mThree);
+}
+
+function buildRectFrustumGeometry(startW, startH, endW, endH, lengthM) {
+  const hw0 = startW / 2;
+  const hh0 = startH / 2;
+  const hw1 = endW / 2;
+  const hh1 = endH / 2;
+  const y0 = 0;
+  const y1 = -lengthM;
+
+  // 各頂点: t0..t3 (上端 y0), b0..b3 (下端 y1)
+  const verts = new Float32Array([
+    // 前面 (+Z)
+    -hw0, y0, hh0, hw0, y0, hh0, hw1, y1, hh1,
+    -hw0, y0, hh0, hw1, y1, hh1, -hw1, y1, hh1,
+    // 右面 (+X)
+    hw0, y0, hh0, hw0, y0, -hh0, hw1, y1, -hh1,
+    hw0, y0, hh0, hw1, y1, -hh1, hw1, y1, hh1,
+    // 背面 (-Z)
+    hw0, y0, -hh0, -hw0, y0, -hh0, -hw1, y1, -hh1,
+    hw0, y0, -hh0, -hw1, y1, -hh1, hw1, y1, -hh1,
+    // 左面 (-X)
+    -hw0, y0, -hh0, -hw0, y0, hh0, -hw1, y1, hh1,
+    -hw0, y0, -hh0, -hw1, y1, hh1, -hw1, y1, -hh1,
+  ]);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geom.computeVertexNormals();
+  return geom;
 }

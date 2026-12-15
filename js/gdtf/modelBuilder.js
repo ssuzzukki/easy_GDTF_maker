@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { mmToMeters } from './sanitize.js';
+import { makeUniqueName, mmToMeters, sanitizeResourceName } from './sanitize.js';
 
 /**
  * ムービングヘッドテンプレートの基準寸法 [m]（合計 0.295 x 0.290 x 0.485 m の比率ベース）
@@ -29,6 +29,169 @@ const MOVING_BASE_RATIO = {
  */
 export function isWashBarProject(project) {
   return project?.templateId === 'led_wash_bar';
+}
+
+export function isCustomProject(project) {
+  return project?.templateId === 'custom';
+}
+
+/**
+ * 自由構成（custom）のノード一覧を名前・ファイル名・親子関係・循環防止込みで解決する
+ */
+export function resolveCustomNodes(project) {
+  const rawNodes = Array.isArray(project?.customConfig?.nodes) ? project.customConfig.nodes : [];
+  if (rawNodes.length === 0) {
+    return { rootNode: null, nodeMap: new Map(), resolvedList: [] };
+  }
+
+  const usedGeomNames = new Set();
+  const usedModelNames = new Set();
+  const usedFileNames = new Set();
+  const nodeMap = new Map();
+  const resolvedList = [];
+
+  rawNodes.forEach((raw, idx) => {
+    const id = String(raw?.id || `node_${idx + 1}`);
+    const type =
+      raw?.type === 'axis' || raw?.type === 'beam' || raw?.type === 'display' ? raw.type : 'geometry';
+    const fallbackName = idx === 0 ? 'Body' : type === 'beam' ? 'Beam' : type === 'axis' ? 'Axis' : 'Part';
+    const safeName = makeUniqueName(raw?.name || fallbackName, usedGeomNames);
+    const hasModel = Boolean(raw?.part?.hasModel);
+
+    let modelName = '';
+    let modelFile = '';
+    if (hasModel) {
+      modelName = makeUniqueName(`${safeName}_Model`, usedModelNames);
+      const baseRes = sanitizeResourceName(safeName, `part_${idx + 1}`).toLowerCase();
+      modelFile = baseRes;
+      let suffix = 2;
+      while (usedFileNames.has(modelFile)) {
+        modelFile = `${baseRes}_${suffix}`;
+        suffix += 1;
+      }
+      usedFileNames.add(modelFile);
+    }
+
+    const baseSize = raw?.part?.sizeMm || { x: 200, y: 200, z: 200 };
+    const sizeSource = raw?.part?.source === 'custom' && raw?.part?.customSizeMm ? raw.part.customSizeMm : baseSize;
+    const sizeM = {
+      x: Math.max(0.005, mmToMeters(sizeSource.x)),
+      y: Math.max(0.005, mmToMeters(sizeSource.y)),
+      z: Math.max(0.005, mmToMeters(sizeSource.z)),
+    };
+
+    const entry = {
+      id,
+      type,
+      raw,
+      safeName,
+      requestedParentId: idx === 0 ? null : raw?.parentId ? String(raw.parentId) : null,
+      parentId: null,
+      hasModel,
+      modelName,
+      modelFile,
+      sizeM,
+      children: [],
+    };
+    nodeMap.set(id, entry);
+    resolvedList.push(entry);
+  });
+
+  const rootNode = resolvedList[0];
+  // 循環参照や無効な親IDを防ぎつつ親子ツリーを構築
+  for (let i = 1; i < resolvedList.length; i += 1) {
+    const entry = resolvedList[i];
+    let pId = entry.requestedParentId && nodeMap.has(entry.requestedParentId) ? entry.requestedParentId : rootNode.id;
+    if (pId === entry.id) pId = rootNode.id;
+    entry.parentId = pId;
+  }
+
+  // 循環チェック（祖先を辿って自分に戻ったらルート直下へ繋ぎ直す）
+  for (let i = 1; i < resolvedList.length; i += 1) {
+    const entry = resolvedList[i];
+    const visited = new Set([entry.id]);
+    let curId = entry.parentId;
+    while (curId) {
+      if (visited.has(curId)) {
+        entry.parentId = rootNode.id;
+        break;
+      }
+      visited.add(curId);
+      const p = nodeMap.get(curId);
+      curId = p ? p.parentId : null;
+    }
+    const parent = nodeMap.get(entry.parentId) || rootNode;
+    parent.children.push(entry);
+  }
+
+  return { rootNode, nodeMap, resolvedList };
+}
+
+/**
+ * 自由構成チャンネルの割り当て先ノードを解決する
+ */
+export function resolveCustomChannelTargetNode(project, ch, customTree = null) {
+  const tree = customTree || resolveCustomNodes(project);
+  if (ch?.geometryId && tree.nodeMap.has(ch.geometryId)) {
+    return tree.nodeMap.get(ch.geometryId);
+  }
+  return tree.rootNode;
+}
+
+/**
+ * 親ノード削除時に、子ノードの相対位置・回転（GDTF mm / deg）を削除ノードの親基準へ合成変換する
+ */
+export function composeChildTransformOnDelete(childNode, deletedNode) {
+  const pDel = deletedNode?.positionMm || { x: 0, y: 0, z: 0 };
+  const rDel = deletedNode?.rotationDeg || { x: 0, y: 0, z: 0 };
+  const pChild = childNode?.positionMm || { x: 0, y: 0, z: 0 };
+  const rChild = childNode?.rotationDeg || { x: 0, y: 0, z: 0 };
+
+  const mDel = new THREE.Matrix4().compose(
+    new THREE.Vector3(pDel.x || 0, pDel.y || 0, pDel.z || 0),
+    new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        THREE.MathUtils.degToRad(rDel.x || 0),
+        THREE.MathUtils.degToRad(rDel.y || 0),
+        THREE.MathUtils.degToRad(rDel.z || 0),
+        'XYZ',
+      ),
+    ),
+    new THREE.Vector3(1, 1, 1),
+  );
+  const mChild = new THREE.Matrix4().compose(
+    new THREE.Vector3(pChild.x || 0, pChild.y || 0, pChild.z || 0),
+    new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        THREE.MathUtils.degToRad(rChild.x || 0),
+        THREE.MathUtils.degToRad(rChild.y || 0),
+        THREE.MathUtils.degToRad(rChild.z || 0),
+        'XYZ',
+      ),
+    ),
+    new THREE.Vector3(1, 1, 1),
+  );
+  const mCombined = new THREE.Matrix4().multiplyMatrices(mDel, mChild);
+  const outPos = new THREE.Vector3();
+  const outQuat = new THREE.Quaternion();
+  const outScale = new THREE.Vector3();
+  mCombined.decompose(outPos, outQuat, outScale);
+  const outEuler = new THREE.Euler().setFromQuaternion(outQuat, 'XYZ');
+
+  const roundClean = (v) => {
+    const r = Math.round(v * 100) / 100;
+    return Object.is(r, -0) ? 0 : r;
+  };
+  childNode.positionMm = {
+    x: roundClean(outPos.x),
+    y: roundClean(outPos.y),
+    z: roundClean(outPos.z),
+  };
+  childNode.rotationDeg = {
+    x: roundClean(THREE.MathUtils.radToDeg(outEuler.x)),
+    y: roundClean(THREE.MathUtils.radToDeg(outEuler.y)),
+    z: roundClean(THREE.MathUtils.radToDeg(outEuler.z)),
+  };
 }
 
 export function isPixelProject(project) {
@@ -148,6 +311,27 @@ export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
       const strip = new THREE.Mesh(stripGeom, lensMat);
       strip.position.set(0, -sz + Math.max(0.001, sz * 0.125), 0);
       group.add(strip);
+    }
+    return group;
+  }
+
+  if (shape === 'panel') {
+    // 薄型ディスプレイ / 面発光パネル（筐体 + 発光面）
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(sx, sz, sy), bodyMat);
+    housing.position.set(0, -sz / 2, 0);
+    group.add(housing);
+
+    const isFlatHorizontal = sz <= sy * 1.5;
+    if (isFlatHorizontal) {
+      const face = new THREE.Mesh(new THREE.BoxGeometry(sx * 0.92, 0.004, sy * 0.92), lensMat);
+      face.userData.isLensMesh = true;
+      face.position.set(0, -sz - 0.001, 0);
+      group.add(face);
+    } else {
+      const face = new THREE.Mesh(new THREE.BoxGeometry(sx * 0.92, sz * 0.88, 0.004), lensMat);
+      face.userData.isLensMesh = true;
+      face.position.set(0, -sz / 2, sy / 2 + 0.001);
+      group.add(face);
     }
     return group;
   }

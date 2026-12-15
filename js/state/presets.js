@@ -87,6 +87,24 @@ export const FIXTURE_TEMPLATES = [
       colorTemperature: 6000,
     },
   },
+  {
+    id: 'custom',
+    label: '自由構成（カスタム）',
+    shortDesc: 'パーツ・回転軸(Axis)・光源(Beam)・映像面を自由に組み合わせて作成します。',
+    defaultDimensionsMm: { x: 250, y: 200, z: 200 },
+    defaultBeam: {
+      lampType: 'LED',
+      beamType: 'Wash',
+      beamAngle: 20,
+      fieldAngle: 30,
+      beamRadius: 30,
+      throwRatio: 1.5,
+      rectangleRatio: 1.7778,
+      powerConsumption: 100,
+      luminousFlux: 3000,
+      colorTemperature: 6000,
+    },
+  },
 ];
 
 /**

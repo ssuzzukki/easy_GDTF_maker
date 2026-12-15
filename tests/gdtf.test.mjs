@@ -40,19 +40,28 @@ if (typeof globalThis.FileReader === 'undefined') {
 }
 
 const { setAttributeDictionary } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/attributeResolver.js')).href);
-const { createDefaultProject, createSamplePreset, parseProjectJson } = await import(
+const { createCustomNode, createDefaultProject, createSamplePreset, createSimpleChannel, parseProjectJson } = await import(
   pathToFileURL(path.join(repoDir, 'js/state/projectState.js')).href
 );
 const { buildGdtfDescriptionXml } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/xmlBuilder.js')).href);
 const { validateProject } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/validator.js')).href);
 const {
+  eulerXyzDegToRot3x3,
   hasInvalidGdtfNameChars,
   sanitizeArchiveFileNamePart,
   sanitizeGdtfName,
   sanitizeImageDataUrl,
 } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/sanitize.js')).href);
-const { buildPartObject3D, computeFixtureLayout, exportObject3DToGlb, normalizeCustomMesh, resolveEffectiveGeometryRole } =
-  await import(pathToFileURL(path.join(repoDir, 'js/gdtf/modelBuilder.js')).href);
+const {
+  buildPartObject3D,
+  composeChildTransformOnDelete,
+  computeFixtureLayout,
+  exportObject3DToGlb,
+  normalizeCustomMesh,
+  resolveCustomNodes,
+  resolveEffectiveGeometryRole,
+} = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/modelBuilder.js')).href);
+const { DIRECTION_PRESETS } = await import(pathToFileURL(path.join(repoDir, 'js/ui/step2Models.js')).href);
 const { getStandardEmitterForAttribute, hexToCieXyY, parseHexRgb } = await import(
   pathToFileURL(path.join(repoDir, 'js/gdtf/color.js')).href
 );
@@ -272,8 +281,8 @@ test('Pixel multi-mode keeps Unused_CHn scoped within each mode root Geometry tr
   assert.ok(!m2Block.includes('Geometry="Unused_CH3"'), 'M2 must not reference Unused_CH3 outside Base_4ch tree');
 });
 
-test('All 5 default templates and 3 sample presets validate cleanly and build XML', () => {
-  for (const tplId of ['static_par', 'moving_head', 'led_tape_single', 'led_tape_pixel', 'led_wash_bar']) {
+test('All 6 default templates and 3 sample presets validate cleanly and build XML', () => {
+  for (const tplId of ['static_par', 'moving_head', 'led_tape_single', 'led_tape_pixel', 'led_wash_bar', 'custom']) {
     const p = createDefaultProject(tplId);
     const v = validateProject(p, 150);
     assert.equal(v.isValid, true, `Default template ${tplId} failed validation: ${v.errors.join('; ')}`);
@@ -546,6 +555,228 @@ test('Validator warns when Pan/Tilt channel exists without matching axis role', 
   const v = validateProject(wb, 100);
   assert.equal(v.isValid, true);
   assert.ok(v.warnings.some((w) => w.includes('Tilt') && w.includes('チルト軸')));
+});
+
+test('eulerXyzDegToRot3x3 matches Three.js XYZ Euler matrix', () => {
+  assert.equal(eulerXyzDegToRot3x3(0, 0, 0), null);
+  const rot = eulerXyzDegToRot3x3(-90, 35, 15);
+  const m = new THREE.Matrix4().makeRotationFromEuler(
+    new THREE.Euler(THREE.MathUtils.degToRad(-90), THREE.MathUtils.degToRad(35), THREE.MathUtils.degToRad(15), 'XYZ'),
+  );
+  const e = m.elements; // column-major
+  const expectedRowMajor = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]];
+  for (let i = 0; i < 9; i += 1) {
+    assert.ok(Math.abs(rot[i] - expectedRowMajor[i]) < 1e-6, `Mismatch at index ${i}`);
+  }
+});
+
+test('Custom template supports 0-beam fixtures (e.g. smoke machine) and nested Axis/Rectangle/Display trees', async () => {
+  // 1. Beam 0個（Body のみ）
+  const smoke = createDefaultProject('custom');
+  smoke.meta.name = 'SmokeUnit';
+  smoke.customConfig.nodes = smoke.customConfig.nodes.filter((n) => n.type !== 'beam');
+  smoke.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Fog1', 'root', 1, 0, 255, 0, 1), geometryId: 'node_body' },
+    { ...createSimpleChannel(2, 'Fan1', 'root', 1, 0, 255, 0, 1), geometryId: 'node_body' },
+  ];
+  const vSmoke = validateProject(smoke, 100);
+  assert.equal(vSmoke.isValid, true, vSmoke.errors.join('; '));
+  const { xml: smokeXml } = buildGdtfDescriptionXml(smoke);
+  assert.ok(!smokeXml.includes('<Beam '), '0-beam custom fixture should not emit <Beam>');
+  assert.ok(smokeXml.includes('Geometry="Body"'));
+
+  // 2. 複合ツリー（Body -> Axis(Tilt) -> Beam(Rectangle, forward -Y) + Display(panel) + 重複NoFeature）
+  const complex = createDefaultProject('custom');
+  complex.meta.name = 'CustomProjDisplay';
+  const bodyNode = complex.customConfig.nodes[0];
+  const tiltAxis = createCustomNode('axis', {
+    id: 'node_tilt',
+    name: 'HeadTilt',
+    parentId: bodyNode.id,
+    positionMm: { x: 0, y: 0, z: -150 },
+  });
+  const rectBeam = createCustomNode('beam', {
+    id: 'node_rect',
+    name: 'ProjectorBeam',
+    parentId: tiltAxis.id,
+    positionMm: { x: 0, y: -100, z: 0 },
+    rotationDeg: { x: -90, y: 0, z: 0 },
+    beam: {
+      lampType: 'LED',
+      beamType: 'Rectangle',
+      beamAngle: 20,
+      fieldAngle: 25,
+      beamRadius: 35,
+      throwRatio: 1.5,
+      rectangleRatio: 1.7778,
+      powerConsumption: 300,
+      luminousFlux: 5000,
+      colorTemperature: 6500,
+    },
+  });
+  const panelDisplay = createCustomNode('display', {
+    id: 'node_disp',
+    name: 'FrontScreen',
+    parentId: bodyNode.id,
+    positionMm: { x: 0, y: -110, z: -80 },
+    part: { hasModel: true, templateShape: 'panel', sizeMm: { x: 400, y: 30, z: 240 } },
+    display: { textureName: 'PanelTex' },
+  });
+  complex.customConfig.nodes = [bodyNode, tiltAxis, rectBeam, panelDisplay];
+  complex.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Tilt', 'head', 2, 32768, 32768, -45, 45), geometryId: tiltAxis.id },
+    { ...createSimpleChannel(3, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'), geometryId: rectBeam.id },
+    { ...createSimpleChannel(4, 'NoFeature', 'root', 1, 0, 0, 0, 1), geometryId: bodyNode.id },
+    { ...createSimpleChannel(5, 'NoFeature', 'root', 1, 0, 0, 0, 1), geometryId: bodyNode.id },
+  ];
+
+  const vComp = validateProject(complex, 200);
+  assert.equal(vComp.isValid, true, vComp.errors.join('; '));
+  assert.equal(vComp.warnings.length, 0, vComp.warnings.join('; '));
+
+  const { xml: compXml } = buildGdtfDescriptionXml(complex);
+  assert.ok(compXml.includes('<Axis Name="HeadTilt"'));
+  assert.ok(compXml.includes('<Beam Name="ProjectorBeam"'));
+  assert.ok(compXml.includes('BeamType="Rectangle"'));
+  assert.ok(compXml.includes('ThrowRatio="1.5"'));
+  assert.ok(compXml.includes('RectangleRatio="1.7778"'));
+  assert.ok(compXml.includes('<Display Name="FrontScreen"'));
+  assert.ok(compXml.includes('Texture="PanelTex"'));
+  assert.ok(compXml.includes('{0.000000,0.000000,1.000000,0.000000}') && compXml.includes('{0.000000,-1.000000,0.000000'));
+  assert.ok(compXml.includes('<Geometry Name="Unused_CH5"'));
+
+  // バリデータ異常系: ThrowRatio <= 0 / 非 Axis への Tilt 警告 / 循環防止
+  rectBeam.beam.throwRatio = 0;
+  const vBadThrow = validateProject(complex, 100);
+  assert.equal(vBadThrow.isValid, false);
+  assert.ok(vBadThrow.errors.some((e) => e.includes('ThrowRatio')));
+  rectBeam.beam.throwRatio = 1.5;
+
+  complex.dmxModes[0].channels[0].geometryId = bodyNode.id;
+  const vNonAxis = validateProject(complex, 100);
+  assert.ok(vNonAxis.warnings.some((w) => w.includes('回転軸 (Axis) 以外')));
+
+  // 循環参照を仕込んでも resolveCustomNodes が安全にルート直下へ補正すること
+  bodyNode.parentId = tiltAxis.id;
+  tiltAxis.parentId = rectBeam.id;
+  const safeTree = resolveCustomNodes(complex);
+  assert.equal(safeTree.rootNode.id, bodyNode.id);
+  assert.equal(safeTree.rootNode.parentId, null);
+
+  // JSZip パッケージ生成テスト
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+  try {
+    const pkg = await buildGdtfPackage(complex);
+    const zip = await JSZip.loadAsync(await pkg.blob.arrayBuffer());
+    assert.ok(zip.file('description.xml'));
+    assert.ok(zip.file('models/gltf/body.glb'));
+    assert.ok(zip.file('models/gltf/headtilt.glb'));
+    assert.ok(zip.file('models/gltf/frontscreen.glb'));
+    assert.equal(zip.file('models/gltf/projectorbeam.glb'), null, 'hasModel=false node should not emit GLB');
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+test('DIRECTION_PRESETS orient -Z beam toward exact expected GDTF world vectors', () => {
+  const expectedByLabelPrefix = {
+    下向き: [0, 0, -1],
+    正面向き: [0, -1, 0],
+    上向き: [0, 0, 1],
+    後ろ向き: [0, 1, 0],
+    左向き: [-1, 0, 0],
+    右向き: [1, 0, 0],
+  };
+  for (const preset of DIRECTION_PRESETS) {
+    const [rx, ry, rz] = preset.value.split(',').map(Number);
+    const r = eulerXyzDegToRot3x3(rx, ry, rz) || [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    // Beam local direction = (0, 0, -1) -> R * (0,0,-1) = (-r02, -r12, -r22)
+    const dir = [-r[2], -r[5], -r[8]].map((v) => (Math.abs(v) < 1e-6 ? 0 : Math.round(v * 1000) / 1000));
+    const prefix = Object.keys(expectedByLabelPrefix).find((k) => preset.label.startsWith(k));
+    assert.ok(prefix, `Unexpected preset label: ${preset.label}`);
+    assert.deepEqual(dir, expectedByLabelPrefix[prefix], `${preset.label} (${preset.value}) pointed to ${dir}`);
+  }
+});
+
+test('Display Texture preserves dots/UTF-8, child transform composes on delete, and Pan+Tilt on same Axis warns', () => {
+  // 1. Display Texture 名がサニタイズで欠落せずそのまま保たれること
+  const p = createDefaultProject('custom');
+  const body = p.customConfig.nodes[0];
+  const disp = createCustomNode('display', {
+    id: 'n_disp',
+    name: 'Screen',
+    parentId: body.id,
+    display: { textureName: 'Screen.Tex_日本語' },
+  });
+  p.customConfig.nodes.push(disp);
+  const { xml } = buildGdtfDescriptionXml(p);
+  assert.ok(xml.includes('Texture="Screen.Tex_日本語"'));
+
+  // 2. 回転済み親パーツ削除時に子パーツの位置・回転が正しく合成変換されること
+  const delParent = createCustomNode('geometry', {
+    id: 'n_arm',
+    parentId: body.id,
+    positionMm: { x: 100, y: 0, z: -200 },
+    rotationDeg: { x: 0, y: 90, z: 0 }, // local -Z becomes +X
+  });
+  const child = createCustomNode('beam', {
+    id: 'n_child',
+    parentId: delParent.id,
+    positionMm: { x: 0, y: 0, z: -50 },
+    rotationDeg: { x: 0, y: 0, z: 0 },
+  });
+  composeChildTransformOnDelete(child, delParent);
+  assert.deepEqual(child.positionMm, { x: 50, y: 0, z: -200 });
+  assert.equal(child.rotationDeg.y, 90);
+
+  // 3. 同じ Axis に Pan と Tilt を両方置いたとき注意が出ること
+  const singleAxis = createCustomNode('axis', { id: 'n_ax', name: 'DualAxis', parentId: body.id });
+  p.customConfig.nodes = [body, singleAxis];
+  p.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270), geometryId: singleAxis.id },
+    { ...createSimpleChannel(3, 'Tilt', 'head', 2, 32768, 32768, -135, 135), geometryId: singleAxis.id },
+  ];
+  const vDual = validateProject(p, 100);
+  assert.equal(vDual.isValid, true);
+  assert.ok(vDual.warnings.some((w) => w.includes('Pan と Tilt の両方')));
+});
+
+test('parseProjectJson sanitizes customConfig XSS and invalid values safely', () => {
+  const raw = JSON.stringify({
+    version: 2,
+    templateId: 'custom',
+    meta: { manufacturer: 'Test', name: 'CustomXSS' },
+    dmxModes: [],
+    customConfig: {
+      nodes: [
+        {
+          id: 'n1',
+          name: 'Body',
+          type: 'geometry',
+          parentId: null,
+          part: { hasModel: true, sizeMm: { x: '300" onclick="x()', y: -5, z: 100 } },
+        },
+        {
+          id: 'n2',
+          name: 'Beam',
+          type: 'beam',
+          parentId: 'n1',
+          beam: { beamType: 'Rectangle', throwRatio: '1.8"><script>', rectangleRatio: 'bad' },
+        },
+      ],
+    },
+  });
+  const clean = parseProjectJson(raw);
+  assert.equal(clean.templateId, 'custom');
+  assert.equal(typeof clean.customConfig.nodes[0].part.sizeMm.x, 'number');
+  assert.equal(clean.customConfig.nodes[0].part.sizeMm.x, 250);
+  assert.equal(clean.customConfig.nodes[0].part.sizeMm.y, 1);
+  assert.equal(clean.customConfig.nodes[1].beam.throwRatio, 1.5);
+  assert.equal(clean.customConfig.nodes[1].beam.rectangleRatio, 1.7778);
 });
 
 test('buildGdtfPackage bundles description.xml and extension-free GLBs via JSZip', async () => {

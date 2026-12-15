@@ -147,6 +147,41 @@ export function formatFloat(value, decimals = 6) {
 }
 
 /**
+ * オイラー角 XYZ [度] (rx -> ry -> rz、Three.js 'XYZ' 順と一致) から GDTF Matrix 用 3x3 回転行列（行優先配列）を返す
+ * すべて 0° の場合は null を返す
+ */
+export function eulerXyzDegToRot3x3(rxDeg = 0, ryDeg = 0, rzDeg = 0) {
+  const rx = Number(rxDeg) || 0;
+  const ry = Number(ryDeg) || 0;
+  const rz = Number(rzDeg) || 0;
+  if (Math.abs(rx) < 1e-6 && Math.abs(ry) < 1e-6 && Math.abs(rz) < 1e-6) {
+    return null;
+  }
+  const rad = Math.PI / 180;
+  const a = rx * rad;
+  const b = ry * rad;
+  const c = rz * rad;
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  const cb = Math.cos(b);
+  const sb = Math.sin(b);
+  const cc = Math.cos(c);
+  const sc = Math.sin(c);
+
+  return [
+    cb * cc,
+    -cb * sc,
+    sb,
+    ca * sc + sa * sb * cc,
+    ca * cc - sa * sb * sc,
+    -sa * cb,
+    sa * sc - ca * sb * cc,
+    sa * cc + ca * sb * sc,
+    ca * cb,
+  ];
+}
+
+/**
  * GDTF 4x4 Position 行列文字列を生成する（行優先 4行フォーマット）
  * @param {number} tx GDTF X 平行移動 [m]
  * @param {number} ty GDTF Y 平行移動 [m]

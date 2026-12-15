@@ -10,7 +10,10 @@ import { buildGdtfDescriptionXml } from './gdtf/xmlBuilder.js';
 import {
   getEffectivePixelCount,
   hasTiltAxis,
+  isCustomProject,
   isPixelProject,
+  resolveCustomChannelTargetNode,
+  resolveCustomNodes,
   resolveEffectiveGeometryRole,
 } from './gdtf/modelBuilder.js';
 import { escapeXml, sanitizeArchiveFileNamePart } from './gdtf/sanitize.js';
@@ -286,6 +289,31 @@ async function refresh3DPreview({ resetTarget = false } = {}) {
 
 function syncMovingControlsVisibility() {
   if (!movingTestControlsEl) return;
+  if (isCustomProject(project)) {
+    const tree = resolveCustomNodes(project);
+    const axisNodes = tree.resolvedList.filter((n) => n.type === 'axis');
+    if (axisNodes.length === 0) {
+      movingTestControlsEl.style.display = 'none';
+      return;
+    }
+    let hasPan = false;
+    let hasTilt = false;
+    for (const mode of project.dmxModes || []) {
+      for (const ch of mode.channels || []) {
+        const attr = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0))[0]?.attribute;
+        if (attr === 'Pan') hasPan = true;
+        if (attr === 'Tilt') hasTilt = true;
+      }
+    }
+    if (!hasPan && !hasTilt) {
+      hasPan = axisNodes.some((n) => /pan|yoke/i.test(n.safeName));
+      hasTilt = axisNodes.some((n) => !/pan|yoke/i.test(n.safeName));
+    }
+    movingTestControlsEl.style.display = hasPan || hasTilt ? 'flex' : 'none';
+    if (testPanControlEl) testPanControlEl.style.display = hasPan ? 'inline-flex' : 'none';
+    if (testTiltControlEl) testTiltControlEl.style.display = hasTilt ? 'inline-flex' : 'none';
+    return;
+  }
   const isMoving = project.templateId === 'moving_head';
   const tiltEnabled = isMoving || hasTiltAxis(project);
   movingTestControlsEl.style.display = tiltEnabled ? 'flex' : 'none';
@@ -310,6 +338,8 @@ function refreshInspector() {
 
   const modeIdx = Math.min(getActiveModeIndex(), Math.max(0, modes.length - 1));
   const mode = modes[modeIdx];
+  const isCustom = isCustomProject(project);
+  const customTree = isCustom ? resolveCustomNodes(project) : null;
   const sorted = [...(mode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
   const rows = sorted
     .map((ch) => {
@@ -322,10 +352,13 @@ function refreshInspector() {
             : `${f.attribute}${sortedFuncs.length > 1 ? `(${f.dmxFrom}~)` : ''}`,
         )
         .join(' / ');
+      const roleLabel = isCustom
+        ? resolveCustomChannelTargetNode(project, ch, customTree)?.safeName || 'Body'
+        : resolveEffectiveGeometryRole(project, ch.geometryRole);
       return `
         <tr>
           <td class="mono">${chLabel}</td>
-          <td class="mono">${escapeXml(resolveEffectiveGeometryRole(project, ch.geometryRole))}</td>
+          <td class="mono">${escapeXml(roleLabel)}</td>
           <td>${escapeXml(fnSummary)}</td>
           <td class="mono">${sortedFuncs[0]?.defaultVal ?? 0}</td>
         </tr>
@@ -334,7 +367,7 @@ function refreshInspector() {
     .join('');
 
   let pixelNote = '';
-  if (isPixelProject(project)) {
+  if (!isCustom && isPixelProject(project)) {
     const pxCount = getEffectivePixelCount(project);
     const pxAttrs = (project.pixelConfig?.pixelChannels || []).map((p) => p.attribute).join(', ');
     pixelNote = `<p class="hint-text" style="margin-top: 6px;">＋ ピクセル部: <strong>${escapeXml(pxAttrs)}</strong> × ${pxCount} ピクセル（自動展開）</p>`;
