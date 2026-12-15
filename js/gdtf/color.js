@@ -115,3 +115,45 @@ export const STANDARD_EMITTERS = {
 export function getStandardEmitterForAttribute(attributeName) {
   return STANDARD_EMITTERS[attributeName] || null;
 }
+
+/**
+ * CIE 1931 xyY 文字列（"x,y,Y"、Y は 0〜100）をプレビュー用 sRGB (#RRGGBB) に変換する
+ */
+export function cieXyYToHex(xyYInput, fallbackHex = '#ffffff') {
+  if (!xyYInput) return fallbackHex;
+  const parts = String(xyYInput)
+    .trim()
+    .split(/[\s,;]+/)
+    .map((v) => Number(v));
+  if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) {
+    return fallbackHex;
+  }
+
+  const x = parts[0];
+  const y = parts[1];
+  const lumPct = parts.length >= 3 && Number.isFinite(parts[2]) ? Math.max(0, Math.min(100, parts[2])) : 100;
+  if (y <= 1e-6 || lumPct <= 1e-4) return '#000000';
+
+  const Y = lumPct / 100;
+  const X = (x * Y) / y;
+  const Z = ((1 - x - y) * Y) / y;
+
+  let rl = Math.max(0, X * 3.2404542 - Y * 1.5371385 - Z * 0.4985314);
+  let gl = Math.max(0, -X * 0.9692660 + Y * 1.8760108 + Z * 0.0415560);
+  let bl = Math.max(0, X * 0.0556434 - Y * 0.2040259 + Z * 1.0572252);
+
+  // sRGB 色域外の高輝度色は色相を保ったまま 1.0 以内にスケーリングする
+  const peak = Math.max(rl, gl, bl, 1);
+  rl /= peak;
+  gl /= peak;
+  bl /= peak;
+
+  const toGamma = (v) => {
+    const clamped = Math.max(0, Math.min(1, v));
+    const s = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+    return Math.round(Math.max(0, Math.min(255, s * 255)));
+  };
+
+  const hexByte = (n) => n.toString(16).padStart(2, '0');
+  return `#${hexByte(toGamma(rl))}${hexByte(toGamma(gl))}${hexByte(toGamma(bl))}`;
+}

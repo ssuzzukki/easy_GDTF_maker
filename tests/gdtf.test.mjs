@@ -69,10 +69,13 @@ const {
   resolveEffectiveGeometryRole,
 } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/modelBuilder.js')).href);
 const { DIRECTION_PRESETS } = await import(pathToFileURL(path.join(repoDir, 'js/ui/step2Models.js')).href);
-const { getStandardEmitterForAttribute, hexToCieXyY, parseHexRgb } = await import(
+const { buildGdtfPackage } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/exporter.js')).href);
+const { cieXyYToHex, getStandardEmitterForAttribute, hexToCieXyY, parseHexRgb } = await import(
   pathToFileURL(path.join(repoDir, 'js/gdtf/color.js')).href
 );
-const { buildGdtfPackage } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/exporter.js')).href);
+const { inspectGdtfPackage, parseGdtfDescriptionXml, parseXmlDocument } = await import(
+  pathToFileURL(path.join(repoDir, 'js/gdtf/importer.js')).href
+);
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 
 const attrJson = JSON.parse(fs.readFileSync(path.join(repoDir, 'data/gdtf-attributes.json'), 'utf8'));
@@ -949,6 +952,201 @@ test('buildGdtfPackage bundles description.xml and extension-free GLBs via JSZip
     const glbBytes = await glbFile.async('uint8array');
     const gltfJson = parseGlbJsonChunk(glbBytes);
     assert.equal(gltfJson.extensionsUsed, undefined);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+test('cieXyYToHex converts CIE xyY back to sRGB hex accurately', () => {
+  const redXyY = hexToCieXyY('#ff0000').formatted;
+  assert.equal(cieXyYToHex(redXyY), '#ff0000');
+  const blueXyY = hexToCieXyY('#0000ff').formatted;
+  assert.equal(cieXyYToHex(blueXyY), '#0000ff');
+  assert.equal(cieXyYToHex('0.3127,0.3290,0'), '#000000');
+  assert.match(cieXyYToHex('0.68,0.31,100'), /^#[0-9a-f]{6}$/);
+});
+
+test('parseXmlDocument parses comments, CDATA, entities, and self-closing tags', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+    <!-- header comment -->
+    <GDTF DataVersion="1.2">
+      <FixtureType Name="Spot &amp; Wash" Description="A &lt;B&gt; &quot;1&quot;">
+        <Meta><![CDATA[raw <text> & kept]]></Meta>
+      </FixtureType>
+    </GDTF>`;
+  const doc = parseXmlDocument(xml);
+  assert.equal(doc.tag, 'GDTF');
+  assert.equal(doc.attrs.DataVersion, '1.2');
+  const ft = doc.children[0];
+  assert.equal(ft.attrs.Name, 'Spot & Wash');
+  assert.equal(ft.attrs.Description, 'A <B> "1"');
+  assert.equal(ft.children[0].text, 'raw <text> & kept');
+});
+
+test('inspectGdtfPackage round-trips exported moving spot & pixel wash bar .gdtf packages', async () => {
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+
+  try {
+    // 1. ムービングスポットサンプル（ColorWheel・GoboWheel・ModeMaster・GLB・Thumbnail）
+    const png1x1 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0X8AAAAASUVORK5CYII=';
+    const spot = createSamplePreset('sample_moving_spot_14ch');
+    spot.thumbnailDataUrl = png1x1;
+    const gobo2RotCh = spot.dmxModes[0].channels.find((c) => c.id === 'ch_gobo2rot');
+    if (gobo2RotCh) {
+      gobo2RotCh.functions[1].modeMasterChannelId = 'ch_gobo2';
+      gobo2RotCh.functions[1].modeFrom = 0;
+      gobo2RotCh.functions[1].modeTo = 219;
+    }
+    // Node 環境には Canvas が無いため、ブラウザでのゴボPNG生成・同梱状態を再現する
+    for (const w of spot.wheels) {
+      if (w.type !== 'gobo') continue;
+      for (const s of w.slots) {
+        if (!s.isOpen) {
+          s.imageDataUrl = png1x1;
+          s.isCustomImage = true;
+        }
+      }
+    }
+    const spotPkg = await buildGdtfPackage(spot);
+    const spotInspect = await inspectGdtfPackage(await spotPkg.blob.arrayBuffer(), {
+      JSZip,
+      fileName: spotPkg.fileName,
+    });
+
+    assert.equal(spotInspect.checks.isValid, true, spotInspect.checks.errors.join('; '));
+    assert.equal(spotInspect.checks.warnings.length, 0, spotInspect.checks.warnings.join('; '));
+    assert.equal(spotInspect.parsed.meta.dataVersion, '1.2');
+    assert.ok(spotInspect.thumbnailDataUrl.startsWith('data:image/png;base64,'));
+    assert.ok(spotInspect.totalGlbVertices > 0);
+    assert.ok(spotInspect.parsed.models.every((m) => m.glbMeta?.validGlb && m.glbMeta.extensionsUsed.length === 0));
+
+    // Wheel の CIE 色見本変換と実ゴボ PNG 解決
+    const colorWheel = spotInspect.parsed.wheels[0];
+    assert.match(colorWheel.slots[1].previewHex, /^#[0-9a-f]{6}$/);
+    const goboWheel = spotInspect.parsed.wheels[1];
+    assert.ok(goboWheel.slots.length >= 2);
+    for (const s of goboWheel.slots) {
+      if (s.mediaFileName) {
+        assert.ok(s.imageDataUrl.startsWith('data:image/png;base64,'));
+      }
+    }
+    const goboPosCh = spotInspect.parsed.dmxModes[0].channels.find((c) =>
+      c.functions.some((fn) => fn.attribute === 'Gobo2PosRotate'),
+    );
+    assert.ok(goboPosCh);
+    assert.ok(goboPosCh.functions[1].modeMaster.includes('Gobo2'));
+
+    // 2. ピクセルウォッシャーバーサンプル（GeometryReference + Break 展開）
+    const wash = createSamplePreset('sample_wash_bar_tilt_pixel');
+    const washPkg = await buildGdtfPackage(wash);
+    const washInspect = await inspectGdtfPackage(await washPkg.blob.arrayBuffer(), {
+      JSZip,
+      fileName: washPkg.fileName,
+    });
+    assert.equal(washInspect.checks.isValid, true, washInspect.checks.errors.join('; '));
+    assert.ok(washInspect.parsed.dmxModes[0].footprint >= 25);
+    assert.ok(washInspect.parsed.dmxModes[0].expandedChannels.some((c) => c.geometryPath.includes('.')));
+
+    // 3. 異常系: アセット欠損・DMX 重複・description.xml 欠損を検出すること
+    const brokenZip = new JSZip();
+    brokenZip.file(
+      'description.xml',
+      `<GDTF DataVersion="1.2">
+        <FixtureType Name="Broken" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000000">
+          <AttributeDefinitions>
+            <ActivationGroups />
+            <FeatureGroups><FeatureGroup Name="Dimmer"><Feature Name="Dimmer" /></FeatureGroup></FeatureGroups>
+            <Attributes><Attribute Name="Dimmer" Feature="Dimmer.Dimmer" /></Attributes>
+          </AttributeDefinitions>
+          <Wheels><Wheel Name="G1"><Slot Name="Gobo 1" MediaFileName="missing_gobo" /></Wheel></Wheels>
+          <PhysicalDescriptions />
+          <Models><Model Name="Body" Length="0.2" Width="0.2" Height="0.2" PrimitiveType="Cube" File="missing_body" /></Models>
+          <Geometries><Geometry Name="Body" Model="Body" /></Geometries>
+          <DMXModes>
+            <DMXMode Name="M1" Geometry="Body">
+              <DMXChannels>
+                <DMXChannel DMXBreak="1" Offset="1" Geometry="Body"><LogicalChannel Attribute="Dimmer"><ChannelFunction Attribute="Dimmer" DMXFrom="0/1" Default="0/1" /></LogicalChannel></DMXChannel>
+                <DMXChannel DMXBreak="1" Offset="1" Geometry="Body"><LogicalChannel Attribute="Dimmer"><ChannelFunction Attribute="Dimmer" DMXFrom="0/1" Default="0/1" /></LogicalChannel></DMXChannel>
+              </DMXChannels>
+            </DMXMode>
+          </DMXModes>
+        </FixtureType>
+      </GDTF>`,
+    );
+    const brokenBytes = await brokenZip.generateAsync({ type: 'uint8array' });
+    const brokenInspect = await inspectGdtfPackage(brokenBytes, { JSZip, fileName: 'broken.gdtf' });
+    assert.equal(brokenInspect.checks.isValid, false);
+    assert.ok(brokenInspect.checks.errors.some((e) => e.includes('3D ファイルが見つかりません')));
+    assert.ok(brokenInspect.checks.errors.some((e) => e.includes('重複')));
+    assert.ok(brokenInspect.checks.warnings.some((w) => w.includes('画像ファイルが見つかりません')));
+
+    const noXmlZip = new JSZip();
+    noXmlZip.file('dummy.txt', 'hello');
+    const noXmlBytes = await noXmlZip.generateAsync({ type: 'uint8array' });
+    await assert.rejects(() => inspectGdtfPackage(noXmlBytes, { JSZip }), /description\.xml/);
+
+    // 4. ModeMaster の ChannelFunction パス参照・models/svg・models/gltf_high・.gltf 警告の仕様判定
+    const specZip = new JSZip();
+    specZip.file('models/svg/symbol_only.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>');
+    specZip.file(
+      'models/gltf_high/alt_body.gltf',
+      JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }] }),
+    );
+    specZip.file(
+      'description.xml',
+      `<GDTF DataVersion="1.2">
+        <FixtureType Name="SpecEdge" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000001">
+          <AttributeDefinitions>
+            <ActivationGroups />
+            <FeatureGroups><FeatureGroup Name="Gobo"><Feature Name="Gobo" /></FeatureGroup></FeatureGroups>
+            <Attributes>
+              <Attribute Name="Gobo1" Feature="Gobo.Gobo" />
+              <Attribute Name="Gobo1Pos" Feature="Gobo.Gobo" />
+            </Attributes>
+          </AttributeDefinitions>
+          <Wheels><Wheel Name="GW1"><Slot Name="Open" Color="0.3127,0.329,100" /></Wheel></Wheels>
+          <PhysicalDescriptions />
+          <Models>
+            <Model Name="Sym" Length="0.2" Width="0.2" Height="0.2" PrimitiveType="Cube" File="symbol_only" />
+            <Model Name="AltGltf" Length="0.2" Width="0.2" Height="0.2" PrimitiveType="Cube" File="alt_body" />
+          </Models>
+          <Geometries>
+            <Geometry Name="Body" Model="Sym" />
+            <Geometry Name="Head" Model="AltGltf" />
+          </Geometries>
+          <DMXModes>
+            <DMXMode Name="M1" Geometry="Body">
+              <DMXChannels>
+                <DMXChannel DMXBreak="1" Offset="1" Geometry="Body" InitialFunction="Body_Gobo1.Gobo1.Open">
+                  <LogicalChannel Attribute="Gobo1">
+                    <ChannelFunction Name="Open" Attribute="Gobo1" DMXFrom="0/1" Default="0/1" Wheel="GW1" />
+                    <ChannelFunction Name="Select" Attribute="Gobo1" DMXFrom="128/1" Default="128/1" Wheel="GW1" />
+                  </LogicalChannel>
+                </DMXChannel>
+                <DMXChannel DMXBreak="1" Offset="2" Geometry="Body">
+                  <LogicalChannel Attribute="Gobo1Pos">
+                    <ChannelFunction Name="Idx" Attribute="Gobo1Pos" DMXFrom="0/1" Default="0/1" ModeMaster="Body_Gobo1.Gobo1.Select" ModeFrom="128/1" ModeTo="255/1" />
+                  </LogicalChannel>
+                </DMXChannel>
+              </DMXChannels>
+            </DMXMode>
+          </DMXModes>
+        </FixtureType>
+      </GDTF>`,
+    );
+    const specInspect = await inspectGdtfPackage(await specZip.generateAsync({ type: 'uint8array' }), {
+      JSZip,
+      fileName: 'spec_edge.gdtf',
+    });
+    assert.equal(specInspect.checks.isValid, true, specInspect.checks.errors.join('; '));
+    assert.ok(!specInspect.checks.warnings.some((w) => w.includes('ModeMaster')), 'ChannelFunction ModeMaster must be accepted');
+    assert.ok(specInspect.checks.infos.some((i) => i.includes('SVG 形式')), 'SVG model should be reported as info');
+    assert.ok(specInspect.checks.warnings.some((w) => w.includes('.gltf 形式')), '.gltf should trigger spec warning');
   } finally {
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;

@@ -27,8 +27,9 @@ import {
 import { FixturePreview3D } from './viewer/preview3d.js';
 import { renderStep1 } from './ui/step1Basic.js';
 import { renderStep2 } from './ui/step2Models.js';
-import { getActiveModeIndex, renderStep3, resetStep3UiState, setActiveModeIndex } from './ui/step3DmxWheels.js';
+import { renderStep3, resetStep3UiState, setActiveModeIndex, getActiveModeIndex } from './ui/step3DmxWheels.js';
 import { renderStep4 } from './ui/step4Export.js';
+import { GdtfViewerModal } from './ui/gdtfViewerModal.js';
 
 let project = loadDraftFromStorage() || createDefaultProject('static_par');
 let currentStep = 1;
@@ -39,6 +40,7 @@ let rebuildTimer = null;
 let draftSaveTimer = null;
 let hasPendingDraft = false;
 let hasWarnedStorageQuota = false;
+let gdtfViewerModal = null;
 
 const stepContentEl = document.getElementById('stepContent');
 const inspectorBodyEl = document.getElementById('inspectorBody');
@@ -91,6 +93,10 @@ async function init() {
 
   const host = document.getElementById('previewCanvasHost');
   preview3d = new FixturePreview3D(host);
+  const modalBackdrop = document.getElementById('gdtfViewerModal');
+  if (modalBackdrop) {
+    gdtfViewerModal = new GdtfViewerModal(modalBackdrop, { showToast });
+  }
 
   bindHeaderControls();
   bindTabs();
@@ -143,6 +149,13 @@ function bindHeaderControls() {
     } catch (err) {
       showToast(`JSON 読み込みエラー: ${err.message}`);
     }
+    e.target.value = '';
+  });
+
+  document.getElementById('inputInspectGdtf')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await gdtfViewerModal?.openFile(file);
     e.target.value = '';
   });
 

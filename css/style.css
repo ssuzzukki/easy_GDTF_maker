@@ -639,3 +639,197 @@ input[type="color"] {
     height: 340px;
   }
 }
+
+/* GDTF 確認ビューアモーダル（読み取り専用） */
+.gdtf-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 16, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 200;
+}
+
+.gdtf-modal-backdrop[hidden] {
+  display: none;
+}
+
+.gdtf-modal {
+  width: min(1240px, 100%);
+  height: min(880px, 100%);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+.gdtf-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.gdtf-modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gdtf-modal-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.gdtf-modal-tabs {
+  display: flex;
+  background: var(--panel-alt);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.gdtf-modal-tab {
+  padding: 8px 14px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gdtf-modal-tab:hover {
+  color: var(--text);
+  background: #2e333d;
+}
+
+.gdtf-modal-tab.active {
+  background: var(--bg);
+  color: #ffffff;
+  border-bottom: 2px solid var(--accent);
+}
+
+.gdtf-modal-body {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+}
+
+.badge.badge-ok {
+  border-color: var(--ok);
+  color: #9ae6be;
+}
+
+.badge.badge-danger {
+  border-color: var(--danger);
+  color: #f8b4b4;
+}
+
+.alert-info {
+  border-color: var(--accent);
+  background: #172336;
+  color: #b7d3ff;
+}
+
+.viewer-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.viewer-models-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(360px, 1.05fr);
+  gap: 12px;
+  height: 100%;
+  min-height: 460px;
+}
+
+.viewer-models-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.viewer-models-3d {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+  min-height: 420px;
+}
+
+.viewer-3d-host {
+  flex: 1;
+  min-height: 300px;
+  position: relative;
+  border: 1px solid var(--border);
+  background: #6d7685;
+}
+
+.geom-tree-box {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+}
+
+.geom-tree-row {
+  padding: 6px 8px;
+  border-bottom: 1px solid #242830;
+}
+
+.color-swatch-box {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  vertical-align: middle;
+}
+
+.color-dot-inline {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border-strong);
+  vertical-align: middle;
+}
+
+.gobo-thumb-xs {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+  vertical-align: middle;
+  background: #1d2026;
+}
+
+.viewer-xml-pre {
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+}
+
+@media (max-width: 960px) {
+  .viewer-grid-2,
+  .viewer-models-layout {
+    grid-template-columns: 1fr;
+  }
+}

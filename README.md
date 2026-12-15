@@ -35,6 +35,10 @@ DIN SPEC 15800（GDTF 1.2）準拠の `.gdtf` ファイルをブラウザ上で�
 * チャンネル重複・レンジ逆転・512ch 超過・`Name` 制約のバリデーション
 * プロジェクトデータの `.json` エクスポート / インポート、`localStorage` 自動下書き保存
 
+### 5. GDTF インポート確認ビューア（読み取り専用）
+* 既存の `.gdtf` ファイルをヘッダーの **`GDTF確認(.gdtf)`** から読み取り専用モーダルで開いて検査可能（編集中のプロジェクトは上書きされません）
+* 概要・自動仕様チェック（アセット欠損 / GLB 拡張 / DMX 重複 / Annex C）・`DMXMode`（`ChannelFunction` / `ChannelSet` / `ModeMaster` / `GeometryReference` 展開後アドレス表）・`Wheels`（CIE xyY 色見本 / ゴボ PNG 実画像）・`Models` / `Geometries` 階層 ＋ インタラクティブ 3D プレビュー・ZIP ファイル一覧・`description.xml` 原文検索に対応
+
 ---
 
 ## 基本的な使い方

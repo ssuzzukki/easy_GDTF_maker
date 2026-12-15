@@ -37,6 +37,10 @@
         読込(.json)
         <input id="inputLoadJson" type="file" accept=".json,application/json" hidden />
       </label>
+      <label class="btn btn-file" title=".gdtf ファイルを読み取り専用ビューアで確認します">
+        GDTF確認(.gdtf)
+        <input id="inputInspectGdtf" type="file" accept=".gdtf,application/zip" hidden />
+      </label>
       <button id="btnResetProject" type="button" class="btn btn-danger">初期化</button>
     </div>
   </header>
@@ -94,6 +98,7 @@
     </aside>
   </main>
 
+  <div id="gdtfViewerModal" class="gdtf-modal-backdrop" hidden></div>
   <div id="toastBar" class="toast-bar" hidden></div>
 </body>
 </html>
