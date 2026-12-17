@@ -130,6 +130,8 @@ export function validateProject(project, totalVertexCount = 0) {
     const usedOffsets = new Map(); // offset -> label
     const usedGeomAttrCombos = new Map(); // `${effectiveRole}::${primaryAttr}` -> chLabel
     const customAxisPanTilt = new Map(); // nodeId -> { node, hasPan, hasTilt }
+    const multiGeomAttrMap = new Map(); // visual/motion attr -> Set<effectiveRole>
+    const VISUAL_MULTI_ATTRS = new Set(['Dimmer', 'Pan', 'Tilt', 'ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B', 'ColorAdd_W', 'Shutter1']);
     const channelById = new Map((mode.channels || []).map((c) => [c.id, c]));
     let maxCh = 0;
 
@@ -172,6 +174,10 @@ export function validateProject(project, totalVertexCount = 0) {
             );
           } else {
             usedGeomAttrCombos.set(comboKey, `CH${start}`);
+          }
+          if (!isPixel && VISUAL_MULTI_ATTRS.has(primaryAttr)) {
+            if (!multiGeomAttrMap.has(primaryAttr)) multiGeomAttrMap.set(primaryAttr, new Set());
+            multiGeomAttrMap.get(primaryAttr).add(effectiveRole);
           }
         }
         if (isCustom) {
@@ -294,6 +300,15 @@ export function validateProject(project, totalVertexCount = 0) {
           `モード「${mode.name}」の回転軸「${entry.node.safeName}」に Pan と Tilt の両方が割り当てられています（通常は Pan 用と Tilt 用の Axis を分けて入れ子にします）。`,
         );
       }
+    }
+
+    const multiGeomAttrs = [...multiGeomAttrMap.entries()]
+      .filter(([, roles]) => roles.size >= 2)
+      .map(([attr]) => attr);
+    if (multiGeomAttrs.length > 0) {
+      warnings.push(
+        `モード「${mode.name}」で主要属性（${multiGeomAttrs.join(', ')}）が複数の部位に割り当てられています。GDTF 1.2 仕様上は有効ですが、MagicVis 等一部のビジュアライザでは 1 系統のみ描画される場合があります。`,
+      );
     }
 
     if (isPixel) {

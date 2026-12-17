@@ -221,7 +221,7 @@ test('Pixel fixture > 512 total channels is rejected as an error', () => {
   assert.ok(v.errors.some((e) => e.includes('601ch') && e.includes('512ch')));
 });
 
-test('Multiple NoFeature channels use logical child geometries with standard NoFeature attribute', () => {
+test('Multiple NoFeature channels reuse existing geometries first before creating Unused_CHn', () => {
   const p = createSamplePreset('sample_led_par_7ch');
   p.dmxModes[0].channels[5].geometryRole = 'root';
   p.dmxModes[0].channels[5].functions[0].attribute = 'NoFeature';
@@ -233,10 +233,27 @@ test('Multiple NoFeature channels use logical child geometries with standard NoF
   const v = validateProject(p, 100);
   assert.equal(v.isValid, true);
 
+  // 2つ目の NoFeature は空の Unused_CH7 を作らず、既存の Beam を再利用すること（MagicVis 対策）
   const { xml } = buildGdtfDescriptionXml(p);
-  assert.ok(xml.includes('<Geometry Name="Unused_CH7"'));
+  assert.ok(!xml.includes('Unused_CH7'), '2nd NoFeature should reuse existing Beam instead of creating Unused_CH7');
   assert.ok(!xml.includes('NoFeature2'));
-  assert.ok(xml.includes('InitialFunction="Unused_CH7_NoFeature.NoFeature.NoFeature"'));
+  assert.ok(xml.includes('InitialFunction="Body_NoFeature.NoFeature.NoFeature"'));
+  assert.ok(xml.includes('InitialFunction="Beam_NoFeature.NoFeature.NoFeature"'));
+
+  // 3つ目の NoFeature を追加したときはじめて Unused_CH8 が生成されること
+  p.dmxModes[0].channels.push({
+    id: 'ch_nf_8',
+    offset: 8,
+    resolution: 1,
+    geometryRole: 'root',
+    highlightVal: 0,
+    master: 'None',
+    snap: false,
+    functions: [{ id: 'f_nf_8', name: 'NoFeature', attribute: 'NoFeature', dmxFrom: 0, dmxTo: 255, defaultVal: 0, physicalFrom: 0, physicalTo: 1, wheelId: '', channelSets: [] }],
+  });
+  const { xml: xml3 } = buildGdtfDescriptionXml(p);
+  assert.ok(xml3.includes('<Geometry Name="Unused_CH8"'));
+  assert.ok(xml3.includes('InitialFunction="Unused_CH8_NoFeature.NoFeature.NoFeature"'));
 });
 
 test('parseProjectJson sanitizes injected HTML/XSS payloads in numeric, enum, and URL fields', () => {
@@ -311,12 +328,14 @@ test('Pixel multi-mode keeps Unused_CHn scoped within each mode root Geometry tr
   const { xml } = buildGdtfDescriptionXml(wb);
   const baseBlock = xml.match(/<Geometry Name="Base"[\s\S]*?<\/Geometry>\s*(?=<Geometry Name="Base_4ch")/)?.[0] || '';
   const base4Block = xml.match(/<Geometry Name="Base_4ch"[\s\S]*?<\/Geometry>\s*(?=<\/Geometries>)/)?.[0] || '';
+  // Base / Head が既存パーツとして優先使われ、3つ目の NoFeature (CH3 / CH4) のみ Unused_CH* が作成される
   assert.ok(baseBlock.includes('<Geometry Name="Unused_CH3"'), 'Base should contain Unused_CH3');
-  assert.ok(base4Block.includes('<Geometry Name="Unused_CH3_2"'), 'Base_4ch should contain its own Unused_CH3_2');
+  assert.ok(base4Block.includes('<Geometry Name="Unused_CH4"'), 'Base_4ch should contain its own Unused_CH4');
   assert.ok(!base4Block.includes('Name="Unused_CH3"'), 'Base_4ch must not duplicate Unused_CH3 name');
 
   const m2Block = xml.match(/<DMXMode Name="M2" Geometry="Base_4ch">[\s\S]*?<\/DMXMode>/)?.[0] || '';
-  assert.ok(m2Block.includes('Geometry="Unused_CH3_2"'), 'M2 must reference Unused_CH3_2 inside Base_4ch tree');
+  assert.ok(m2Block.includes('Geometry="Head_4ch"'), 'M2 should reuse Head_4ch inside Base_4ch tree');
+  assert.ok(m2Block.includes('Geometry="Unused_CH4"'), 'M2 must reference Unused_CH4 inside Base_4ch tree');
   assert.ok(!m2Block.includes('Geometry="Unused_CH3"'), 'M2 must not reference Unused_CH3 outside Base_4ch tree');
 });
 
@@ -682,7 +701,8 @@ test('Custom template supports 0-beam fixtures (e.g. smoke machine) and nested A
   assert.ok(compXml.includes('<Display Name="FrontScreen"'));
   assert.ok(compXml.includes('Texture="PanelTex"'));
   assert.ok(compXml.includes('{0.000000,0.000000,1.000000,0.000000}') && compXml.includes('{0.000000,-1.000000,0.000000'));
-  assert.ok(compXml.includes('<Geometry Name="Unused_CH5"'));
+  assert.ok(!compXml.includes('Unused_CH5'), '2nd NoFeature should reuse existing geometry instead of Unused_CH5');
+  assert.ok(compXml.includes('HeadTilt_NoFeature.NoFeature.NoFeature'));
 
   // バリデータ異常系: ThrowRatio <= 0 / 非 Axis への Tilt 警告 / 循環防止
   rectBeam.beam.throwRatio = 0;
@@ -782,6 +802,17 @@ test('Display Texture preserves dots/UTF-8, child transform composes on delete, 
   const vDual = validateProject(p, 100);
   assert.equal(vDual.isValid, true);
   assert.ok(vDual.warnings.some((w) => w.includes('Pan と Tilt の両方')));
+
+  // 4. 同じモード内で複数 Beam に Dimmer を割り当てた場合、GDTF 上は有効だが MagicVis 向け注意が出ること
+  const b2 = createCustomNode('beam', { id: 'n_beam2', name: 'LaserBeam', parentId: body.id });
+  p.customConfig.nodes = [body, singleAxis, b2];
+  p.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Dimmer', 'beam', 1, 0, 255, 0, 1), geometryId: singleAxis.id },
+    { ...createSimpleChannel(2, 'Dimmer', 'beam', 1, 0, 255, 0, 1), geometryId: b2.id },
+  ];
+  const vMulti = validateProject(p, 100);
+  assert.equal(vMulti.isValid, true);
+  assert.ok(vMulti.warnings.some((w) => w.includes('MagicVis') && w.includes('Dimmer')));
 });
 
 test('parseProjectJson sanitizes customConfig XSS and invalid values safely', () => {

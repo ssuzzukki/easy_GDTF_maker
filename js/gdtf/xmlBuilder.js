@@ -229,12 +229,23 @@ export function buildGdtfDescriptionXml(project) {
     });
   }
 
-  // 4. チャンネルごとの配置 Geometry 決定（複数 NoFeature は純正 NoFeature + 論理子 Geometry で分離）＋ 属性・Emitter 収集
+  // 4. チャンネルごとの配置 Geometry 決定（複数 NoFeature は既存パーツ再利用を優先し、不足時のみ論理子 Geometry で分離）＋ 属性・Emitter 収集
   const usedAttributes = [];
   const emitterMap = new Map(); // emitterName -> { name, color, dominantWaveLength }
   const resolvedGeomByMode = new WeakMap(); // mode -> WeakMap<ch, resolvedGeometryName>
   const modeMasterByMode = new WeakMap(); // mode -> Map<chId, { dmxChannelName, byteCount }>
   const extraUnusedGeomsByParent = new Map(); // parentRootGeomName -> Array<unusedGeomName>
+
+  const getModeExistingGeomCandidates = (mode) => {
+    if (isCustom && customTree) {
+      return customTree.resolvedList.map((n) => n.safeName).filter(Boolean);
+    }
+    if (isPixel) {
+      const grp = mode && modeGroupMap.get(mode);
+      return [grp?.rootGeomName || geomNames.root, isTiltBar ? grp?.headGeomName || geomNames.head : null].filter(Boolean);
+    }
+    return [geomNames.root, geomNames.beam, geomNames.head, geomNames.yoke].filter(Boolean);
+  };
 
   for (const mode of project.dmxModes || []) {
     const modeResolved = new WeakMap();
@@ -242,6 +253,7 @@ export function buildGdtfDescriptionXml(project) {
     const masterMap = new Map();
     modeMasterByMode.set(mode, masterMap);
     const modeRootGeom = isPixel ? modeGroupMap.get(mode)?.rootGeomName || geomNames.root : geomNames.root;
+    const modeGeomCandidates = getModeExistingGeomCandidates(mode);
     const usedGeomAttrs = new Set();
 
     // NoFeature 以外の既使用組み合わせを先に登録
@@ -263,22 +275,28 @@ export function buildGdtfDescriptionXml(project) {
         if (!usedGeomAttrs.has(`${targetGeom}::NoFeature`)) {
           usedGeomAttrs.add(`${targetGeom}::NoFeature`);
         } else {
-          // 2つ目以降の未使用チャンネルは独自属性を作らず、該当モードのルート配下にある論理 Geometry の純正 NoFeature として表現
-          const baseUnusedName = sanitizeGdtfName(`Unused_CH${ch.offset || 1}`, 'Unused');
-          const parentList = extraUnusedGeomsByParent.get(modeRootGeom) || [];
-          let candidate = parentList.find(
-            (name) =>
-              (name === baseUnusedName || name.startsWith(`${baseUnusedName}_`)) &&
-              !usedGeomAttrs.has(`${name}::NoFeature`),
-          );
-          if (!candidate) {
-            candidate = makeUniqueName(baseUnusedName, usedGeomNames);
-            if (!extraUnusedGeomsByParent.has(modeRootGeom)) {
-              extraUnusedGeomsByParent.set(modeRootGeom, []);
+          // まず同一モード内の他パーツ（Beam / Head / Yoke 等）で NoFeature が空いている既存 Geometry を再利用する
+          const reusableGeom = modeGeomCandidates.find((name) => !usedGeomAttrs.has(`${name}::NoFeature`));
+          if (reusableGeom) {
+            targetGeom = reusableGeom;
+          } else {
+            // すべての既存パーツで NoFeature が埋まっている場合のみ、補助用の論理 Geometry を生成する
+            const baseUnusedName = sanitizeGdtfName(`Unused_CH${ch.offset || 1}`, 'Unused');
+            const parentList = extraUnusedGeomsByParent.get(modeRootGeom) || [];
+            let candidate = parentList.find(
+              (name) =>
+                (name === baseUnusedName || name.startsWith(`${baseUnusedName}_`)) &&
+                !usedGeomAttrs.has(`${name}::NoFeature`),
+            );
+            if (!candidate) {
+              candidate = makeUniqueName(baseUnusedName, usedGeomNames);
+              if (!extraUnusedGeomsByParent.has(modeRootGeom)) {
+                extraUnusedGeomsByParent.set(modeRootGeom, []);
+              }
+              extraUnusedGeomsByParent.get(modeRootGeom).push(candidate);
             }
-            extraUnusedGeomsByParent.get(modeRootGeom).push(candidate);
+            targetGeom = candidate;
           }
-          targetGeom = candidate;
           usedGeomAttrs.add(`${targetGeom}::NoFeature`);
         }
       }
