@@ -362,6 +362,15 @@ export function validateProject(project, totalVertexCount = 0) {
     }
   }
 
+  if (isPixel) {
+    const pxCount = getEffectivePixelCount(project);
+    if (pxCount > 86) {
+      warnings.push(
+        `ピクセル数が ${pxCount} 個あります（87 以上）。GDTF 1.2 仕様上は問題ありませんが、MagicVis 等のビジュアライザでは 1 灯体あたり 86 ピクセルを超えると個別描画されない場合があります（例: 100px は 50px × 2 台に分割）。`,
+      );
+    }
+  }
+
   return {
     isValid: errors.length === 0,
     errors,

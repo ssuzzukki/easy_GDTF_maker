@@ -1270,9 +1270,29 @@ test('Pixel direct_beams output mode emits individual Beam elements and visualiz
   const { xml: tapeXml } = buildGdtfDescriptionXml(tape);
   const tapeParsed = parseGdtfDescriptionXml(tapeXml);
   assert.ok(!tapeXml.includes('<GeometryReference '), 'direct_beams must not emit GeometryReference');
+  assert.ok(!tapeXml.includes('File="pixel"'), 'direct_beams must not emit pixel.glb model');
+  assert.ok(!tapeXml.includes('Model="Pixel"'), 'direct_beams <Beam> nodes must not attach Model="Pixel"');
   assert.ok(tapeXml.includes('<Beam Name="Pixel1"'));
   assert.ok(tapeXml.includes('<Beam Name="Pixel4"'));
   assert.equal(tapeParsed.dmxModes[0].footprint, 13); // 1 common Dimmer + 4 * 3 RGB
+
+  // direct_beams の ZIP パッケージにも pixel.glb が入らず、inspectGdtfPackage がエラー0で通ること
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+  try {
+    const pkg = await buildGdtfPackage(tape);
+    const buf = await pkg.blob.arrayBuffer();
+    const zip = await JSZip.loadAsync(buf);
+    assert.equal(zip.file('models/gltf/pixel.glb'), null);
+    const ins = await inspectGdtfPackage(buf, { JSZip, fileName: pkg.fileName });
+    assert.equal(ins.checks.isValid, true, ins.checks.errors.join('; '));
+    assert.equal(ins.checks.warnings.length, 0, ins.checks.warnings.join('; '));
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 
   // 2. 制御専用 (発光属性なし) に Beam が残っている場合・Axis モデルなし・Rectangle+Pan の注意検出
   const ctrl = createDefaultProject('custom');
@@ -1306,4 +1326,15 @@ test('Pixel direct_beams output mode emits individual Beam elements and visualiz
   assert.equal(vAx.isValid, true);
   assert.ok(vAx.warnings.some((w) => w.includes('3Dモデルなし')));
   assert.ok(vAx.warnings.some((w) => w.includes('Rectangle')));
+
+  // 3. 86 ピクセル超えで MagicVis 上限注意が出ること（86 以下は出ないこと）
+  tape.pixelConfig.pixelCount = 86;
+  const v86 = validateProject(tape, 100);
+  assert.equal(v86.isValid, true);
+  assert.ok(!v86.warnings.some((w) => w.includes('86 ピクセル')));
+
+  tape.pixelConfig.pixelCount = 100;
+  const v100 = validateProject(tape, 100);
+  assert.equal(v100.isValid, true);
+  assert.ok(v100.warnings.some((w) => w.includes('86 ピクセル')));
 });

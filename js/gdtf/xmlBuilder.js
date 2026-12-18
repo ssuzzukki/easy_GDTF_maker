@@ -105,7 +105,7 @@ export function buildGdtfDescriptionXml(project) {
   }
 
   const pxLayout = isPixel ? computePixelModelSizeM(project, layout) : null;
-  if (isPixel && pxLayout) {
+  if (isPixel && !isDirectBeamPixel && pxLayout) {
     modelEntries.push({
       key: 'pixel',
       name: makeUniqueName('Pixel', usedModelNames),
@@ -526,7 +526,7 @@ export function buildGdtfDescriptionXml(project) {
     lines.push('      </Geometry>');
   } else if (isPixel && pxLayout) {
     const pixelCount = getEffectivePixelCount(project);
-    const pixelModel = modelEntries.find((m) => m.key === 'pixel').name;
+    const pixelModel = modelEntries.find((m) => m.key === 'pixel')?.name || '';
     const pxChCount = Math.max(1, (project.pixelConfig?.pixelChannels || []).length);
     const pixelZ = layout.beamGdtfPos.z;
     const groups =
@@ -553,8 +553,9 @@ export function buildGdtfDescriptionXml(project) {
         const pxPos = formatGdtfMatrix(pxX, 0, pixelZ);
         if (isDirectBeamPixel) {
           const pxBeamName = grp.pixelBeamNames[i] || `Pixel${i + 1}`;
+          // 複数 Beam 互換構造: 個別 Beam には Model を付けず、親 Body/Head の 3D モデルのみに留める
           lines.push(
-            `${childIndent}<Beam Name="${escapeXml(pxBeamName)}" Model="${escapeXml(pixelModel)}" Position="${pxPos}" ${beamAttrs} />`,
+            `${childIndent}<Beam Name="${escapeXml(pxBeamName)}" Position="${pxPos}" ${beamAttrs} />`,
           );
         } else {
           const dmxOffset = grp.commonChCount + 1 + i * pxChCount;

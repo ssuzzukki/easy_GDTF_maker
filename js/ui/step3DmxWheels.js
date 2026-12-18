@@ -291,7 +291,8 @@ function renderPixelConfigHtml(project, activeMode) {
         合計チャンネル数: <strong class="mono">${totalCh}ch</strong>
         （共通 ${commonEnd}ch ＋ ${pixelCount}ピクセル × ${pxChCount}ch）
         ${totalCh > 512 ? '<span style="color: #f3c46b;"> ※ 512ch を超えています</span>' : ''}
-        ${outputMode === 'direct_beams' ? '<br>※ 各ピクセルを個別の &lt;Beam&gt; として展開し、MagicVis 等でピクセルごとの色変化を描画しやすくします。' : ''}
+        ${pixelCount > 86 ? '<br><span style="color: #f3c46b;">※ 87 ピクセル以上は MagicVis 等で個別描画されない場合があります（例: 50px × 2 台に分割）。</span>' : ''}
+        ${outputMode === 'direct_beams' ? '<br>※ 各ピクセルをモデル無しの個別 &lt;Beam&gt; として Body/Head 直下に展開します。' : ''}
       </p>
     </div>
   `;

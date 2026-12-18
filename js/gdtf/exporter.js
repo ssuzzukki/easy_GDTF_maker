@@ -46,6 +46,7 @@ export async function buildGdtfPackage(project) {
   const modelsFolder = zip.folder('models').folder('gltf');
   const isCustom = isCustomProject(project);
   const isPixel = !isCustom && isPixelProject(project);
+  const isDirectBeamPixel = isPixel && project.pixelConfig?.outputMode === 'direct_beams';
   const isWashBar = !isCustom && isWashBarProject(project);
   const lensCount = getEffectivePixelCount(project);
 
@@ -107,7 +108,7 @@ export async function buildGdtfPackage(project) {
     }
   }
 
-  if (isPixel) {
+  if (isPixel && !isDirectBeamPixel) {
     const pxLayout = computePixelModelSizeM(project, layout);
     const pixelObj = await buildPartObject3D(
       { source: 'template', templateShape: isWashBar ? 'wash_pixel' : 'box' },
