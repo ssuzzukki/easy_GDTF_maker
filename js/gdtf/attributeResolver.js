@@ -65,8 +65,33 @@ export function getAttributeList() {
 }
 
 /**
+ * 子属性に対応する標準 GDTF MainAttribute 名を導出する
+ */
+const MAIN_ATTRIBUTE_RULES = [
+  [/^Shutter(\d+)Strobe.*$/, 'Shutter$1'],
+  [/^(Gobo|AnimationWheel|Prism)(\d+)Pos(?:Rotate|Shake)$/, '$1$2Pos'],
+  [/^(Gobo|AnimationWheel|Color|Prism)(\d+)(?:Select|Wheel).*$/, '$1$2'],
+  [/^Iris(?:Pulse|Strobe).*$/, 'Iris'],
+  [/^Focus(\d+)(?:Adjust|Distance)$/, 'Focus$1'],
+  [/^ZoomMode.*$/, 'Zoom'],
+  [/^(Pan|Tilt)Rotate$/, '$1'],
+];
+
+function resolveMainAttributeName(concreteName) {
+  const name = String(concreteName || '').trim();
+  if (!name) return '';
+  for (const [pattern, replacement] of MAIN_ATTRIBUTE_RULES) {
+    if (pattern.test(name)) {
+      const main = name.replace(pattern, replacement);
+      return main && main !== name ? main : '';
+    }
+  }
+  return '';
+}
+
+/**
  * 属性テンプレート名（例: "Gobo(n)"）を番号付き（例: "Gobo1"）とマッチングする
- * @returns {{ entry: object, concreteName: string, pretty: string, feature: string, physicalUnit: string, activationGroup: string } | null}
+ * @returns {{ entry: object, concreteName: string, pretty: string, feature: string, physicalUnit: string, activationGroup: string, mainAttribute: string } | null}
  */
 export function resolveAttributeMeta(attributeName) {
   const target = String(attributeName || '').trim();
@@ -82,12 +107,13 @@ export function resolveAttributeMeta(attributeName) {
       feature: exact.feature || 'Control.Control',
       physicalUnit: exact.physicalUnit || 'None',
       activationGroup: exact.activationGroup || '',
+      mainAttribute: resolveMainAttributeName(exact.name),
     };
   }
 
   // 2. (n) や (m) を含む辞書定義とマッチング（例: "Gobo1WheelSpin" <-> "Gobo(n)WheelSpin"）
   for (const item of cachedAttributes) {
-    if (!item.name.includes('(n)')) continue;
+    if (!item.name.includes('(n)') && !item.name.includes('(m)')) continue;
     const patternStr =
       '^' +
       item.name
@@ -100,13 +126,15 @@ export function resolveAttributeMeta(attributeName) {
       const n = match[1] || '1';
       const m = match[2] || '1';
       const pretty = (item.pretty || target).replace(/\(n\)/g, n).replace(/\(m\)/g, m);
+      const activationGroup = (item.activationGroup || '').replace(/\(n\)/g, n).replace(/\(m\)/g, m);
       return {
         entry: item,
         concreteName: target,
         pretty,
         feature: item.feature || 'Control.Control',
         physicalUnit: item.physicalUnit || 'None',
-        activationGroup: item.activationGroup || '',
+        activationGroup,
+        mainAttribute: resolveMainAttributeName(target),
       };
     }
   }
@@ -120,6 +148,7 @@ export function resolveAttributeMeta(attributeName) {
     feature: 'Control.Control',
     physicalUnit: 'None',
     activationGroup: '',
+    mainAttribute: resolveMainAttributeName(safeName),
   };
 }
 
@@ -193,10 +222,18 @@ export function buildAttributeDefinitionsData(usedAttributeNames) {
       name: meta.concreteName,
       pretty: meta.pretty,
       activationGroup: meta.activationGroup,
+      mainAttribute: meta.mainAttribute || '',
       feature: `${safeFg}.${safeFeat}`,
       physicalUnit: meta.physicalUnit,
       subPhysicalUnits,
     });
+  }
+
+  // MainAttribute は同一 <Attributes> 内に実在する属性のみ出力する
+  for (const attr of attributes) {
+    if (attr.mainAttribute && !seenConcreteNames.has(attr.mainAttribute)) {
+      attr.mainAttribute = '';
+    }
   }
 
   return {
