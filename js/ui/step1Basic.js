@@ -49,6 +49,9 @@ export function renderStep1(container, project, actions) {
           <input type="text" data-bind="meta.description" value="${escapeXml(meta.description)}" placeholder="例: 12x 1W RGB LED Par" />
         </label>
       </div>
+      <p class="hint-text" style="margin-top: 6px;">
+        ※ 一部の照明卓（MagicQ 等）では機種名が 15 文字前後で表示省略されるため、簡潔な機種名・短縮名が推奨です。
+      </p>
     </div>
 
     <div class="section-box">

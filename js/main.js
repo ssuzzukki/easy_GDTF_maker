@@ -81,6 +81,17 @@ const actions = {
   captureThumbnail() {
     return preview3d ? preview3d.captureThumbnailDataUrl(256) : '';
   },
+  async reloadAttributeDictionary() {
+    try {
+      await loadAttributeDictionary('./data/gdtf-attributes.json');
+      refreshInspector();
+      renderCurrentStep();
+      showToast('GDTF 属性辞書を再読み込みしました');
+    } catch (err) {
+      renderCurrentStep();
+      showToast(`属性辞書の再読み込み失敗: ${err.message}`);
+    }
+  },
   showToast,
 };
 
@@ -88,7 +99,7 @@ async function init() {
   try {
     await loadAttributeDictionary('./data/gdtf-attributes.json');
   } catch (err) {
-    showToast(`属性辞書の読み込みに注意: ${err.message}`);
+    showToast(`属性辞書の読み込み失敗（書き出し停止中）: ${err.message}`);
   }
 
   const host = document.getElementById('previewCanvasHost');

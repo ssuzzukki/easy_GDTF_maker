@@ -6,19 +6,33 @@
 import { sanitizeGdtfName } from './sanitize.js';
 
 let cachedAttributes = [];
+let dictionaryLoadError = '';
 
 /**
  * JSON ファイルから属性辞書を読み込む（テスト環境等では setAttributeDictionary で直接注入可能）
  */
 export async function loadAttributeDictionary(url = './data/gdtf-attributes.json') {
-  if (cachedAttributes.length > 0) return cachedAttributes;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`属性辞書の読み込みに失敗しました: ${res.status}`);
+  if (cachedAttributes.length > 0) {
+    dictionaryLoadError = '';
+    return cachedAttributes;
   }
-  const data = await res.json();
-  cachedAttributes = Array.isArray(data?.attributes) ? data.attributes : [];
-  return cachedAttributes;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`属性辞書の読み込みに失敗しました (${res.status})`);
+    }
+    const data = await res.json();
+    const list = Array.isArray(data?.attributes) ? data.attributes : [];
+    if (list.length === 0) {
+      throw new Error('属性辞書データが空です');
+    }
+    cachedAttributes = list;
+    dictionaryLoadError = '';
+    return cachedAttributes;
+  } catch (err) {
+    dictionaryLoadError = err?.message || '属性辞書の読み込みに失敗しました';
+    throw err;
+  }
 }
 
 /**
@@ -26,6 +40,21 @@ export async function loadAttributeDictionary(url = './data/gdtf-attributes.json
  */
 export function setAttributeDictionary(attributes) {
   cachedAttributes = Array.isArray(attributes) ? attributes : [];
+  dictionaryLoadError = cachedAttributes.length > 0 ? '' : '属性辞書が空に設定されています';
+}
+
+/**
+ * 属性辞書が正常に読み込まれているか返す
+ */
+export function isAttributeDictionaryLoaded() {
+  return cachedAttributes.length > 0;
+}
+
+/**
+ * 辞書読み込みエラーメッセージ（正常時は空文字）を返す
+ */
+export function getAttributeDictionaryLoadError() {
+  return dictionaryLoadError;
 }
 
 /**

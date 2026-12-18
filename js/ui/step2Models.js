@@ -124,7 +124,10 @@ export function renderStep2(container, project, actions) {
     ${partEntries.map((entry) => renderPartCard(entry, project.models.parts[entry.key])).join('')}
 
     <div class="section-box">
-      <h2 class="section-title">3. 光源・Beam（照射）設定</h2>
+      <h2 class="section-title">
+        <span>3. 光源・Beam（照射）設定</span>
+        <button type="button" class="btn btn-sm" id="btnPresetLaserBeam">レーザー用狭角をセット (Spot 1.5°/3°)</button>
+      </h2>
       <div class="form-grid">
         <label class="field">
           <span class="field-label">光源タイプ (LampType)</span>
@@ -229,6 +232,13 @@ export function renderStep2(container, project, actions) {
     targetMode.channels = buildDefaultWashBarChannels(Boolean(wCfg.hasTilt), Boolean(wCfg.pixelMode));
     actions.onSoftChange();
     actions.showToast(`モード「${targetMode.name}」にウォッシャーバー初期チャンネルを設定しました`);
+  });
+
+  container.querySelector('#btnPresetLaserBeam')?.addEventListener('click', () => {
+    Object.assign(project.beam, { beamType: 'Spot', beamAngle: 1.5, fieldAngle: 3, beamRadius: 8 });
+    actions.onGeometryOrDataChange();
+    actions.rerenderCurrentStep();
+    actions.showToast('レーザー向け狭角ビーム（Spot 1.5°/3°・半径 8mm）を設定しました');
   });
 
   // パーツソース切替（template / custom）
@@ -358,6 +368,17 @@ export function renderStep2(container, project, actions) {
           actions.onSoftChange();
         }
       }
+    });
+  });
+
+  container.querySelectorAll('[data-cn-laser-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const n = findNode(btn.getAttribute('data-cn-laser-preset'));
+      if (!n) return;
+      Object.assign(n.beam, { beamType: 'Spot', beamAngle: 1.5, fieldAngle: 3, beamRadius: 8 });
+      actions.onGeometryOrDataChange();
+      actions.rerenderCurrentStep();
+      actions.showToast(`${n.name} にレーザー向け狭角ビームを設定しました`);
     });
   });
 
@@ -789,6 +810,17 @@ function renderCustomStep2(container, project, actions) {
     });
   });
 
+  container.querySelectorAll('[data-cn-laser-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const n = findNode(btn.getAttribute('data-cn-laser-preset'));
+      if (!n) return;
+      Object.assign(n.beam, { beamType: 'Spot', beamAngle: 1.5, fieldAngle: 3, beamRadius: 8 });
+      actions.onGeometryOrDataChange();
+      actions.rerenderCurrentStep();
+      actions.showToast(`${n.name} にレーザー向け狭角ビームを設定しました`);
+    });
+  });
+
   container.querySelectorAll('[data-go-step]').forEach((btn) => {
     btn.addEventListener('click', () => actions.goToStep(Number(btn.getAttribute('data-go-step'))));
   });
@@ -942,9 +974,17 @@ function renderCustomNodeCard(resolved, depth, allNodes) {
       }
 
       ${
+        modelMode === 'none' && n.type === 'axis'
+          ? '<p class="hint-text" style="color: #f3c46b; margin-top: 2px;">※ MagicVis 等一部のビジュアライザでは、Axis に 3D モデルが無いと Pan / Tilt が動かない場合があります。</p>'
+          : ''
+      }
+      ${
         n.type === 'beam'
           ? `
         <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);">
+          <div style="display: flex; justify-content: flex-end; margin-bottom: 6px;">
+            <button type="button" class="btn btn-sm" data-cn-laser-preset="${escapeXml(n.id)}">レーザー用狭角をセット (Spot 1.5°/3°)</button>
+          </div>
           <div class="form-grid" style="margin-bottom: 8px;">
             <label class="field">
               <span class="field-label">光源タイプ (LampType)</span>
@@ -974,6 +1014,7 @@ function renderCustomNodeCard(resolved, depth, allNodes) {
           ${
             n.beam.beamType === 'Rectangle'
               ? `
+            <p class="hint-text" style="color: #f3c46b; margin-top: 0;">※ MagicQ / MagicVis 等では Rectangle が別種別扱いになり、Pan / Tilt が動かない場合があります。首振り確認には Spot を推奨します。</p>
             <div class="form-grid" style="margin-bottom: 8px;">
               <label class="field">
                 <span class="field-label">投射比 ThrowRatio（距離 ÷ 幅）</span>

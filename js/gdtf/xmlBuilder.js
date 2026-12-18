@@ -37,6 +37,7 @@ export function buildGdtfDescriptionXml(project) {
   const customTree = isCustom ? resolveCustomNodes(project) : null;
   const layout = isCustom ? null : computeFixtureLayout(project);
   const isPixel = !isCustom && isPixelProject(project);
+  const isDirectBeamPixel = isPixel && project.pixelConfig?.outputMode === 'direct_beams';
   const isTiltBar = !isCustom && !layout.isMoving && layout.hasTilt;
   const usedModelNames = new Set();
   const usedGeomNames = new Set();
@@ -126,28 +127,37 @@ export function buildGdtfDescriptionXml(project) {
         root: makeUniqueName(layout.isMoving || isTiltBar ? 'Base' : 'Body', usedGeomNames),
         yoke: layout.isMoving ? makeUniqueName('Yoke', usedGeomNames) : null,
         head: layout.isMoving || isTiltBar ? makeUniqueName('Head', usedGeomNames) : null,
-        beam: isPixel ? makeUniqueName('Pixel', usedGeomNames) : makeUniqueName('Beam', usedGeomNames),
+        beam: isDirectBeamPixel ? null : isPixel ? makeUniqueName('Pixel', usedGeomNames) : makeUniqueName('Beam', usedGeomNames),
       };
 
   // ピクセル制御時はモードごとの共通 ch 数に応じてルート/ヘッド Geometry を分離できるようにマップ化
-  const pixelRootGroups = []; // [{ commonChCount, rootGeomName, headGeomName }]
+  const pixelRootGroups = []; // [{ commonChCount, rootGeomName, headGeomName, pixelBeamNames }]
   const modeGroupMap = new Map(); // mode -> grp
+  const pixelCountForGroups = isPixel ? getEffectivePixelCount(project) : 0;
   if (isPixel) {
     const groupByCount = new Map();
     for (const mode of project.dmxModes || []) {
       const commonChCount = countModeChannels(mode.channels || []);
       let grp = groupByCount.get(commonChCount);
       if (!grp) {
+        const gIdx = pixelRootGroups.length;
         const rootGeomName =
-          pixelRootGroups.length === 0
+          gIdx === 0
             ? geomNames.root
             : makeUniqueName(`${geomNames.root}_${commonChCount}ch`, usedGeomNames);
         const headGeomName = isTiltBar
-          ? pixelRootGroups.length === 0
+          ? gIdx === 0
             ? geomNames.head
             : makeUniqueName(`${geomNames.head}_${commonChCount}ch`, usedGeomNames)
           : null;
-        grp = { commonChCount, rootGeomName, headGeomName };
+        const pixelBeamNames = [];
+        if (isDirectBeamPixel) {
+          for (let i = 0; i < pixelCountForGroups; i += 1) {
+            const basePxName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
+            pixelBeamNames.push(makeUniqueName(basePxName, usedGeomNames));
+          }
+        }
+        grp = { commonChCount, rootGeomName, headGeomName, pixelBeamNames };
         groupByCount.set(commonChCount, grp);
         pixelRootGroups.push(grp);
       }
@@ -522,9 +532,42 @@ export function buildGdtfDescriptionXml(project) {
     const groups =
       pixelRootGroups.length > 0
         ? pixelRootGroups
-        : [{ commonChCount: 0, rootGeomName: geomNames.root, headGeomName: geomNames.head }];
+        : [
+            {
+              commonChCount: 0,
+              rootGeomName: geomNames.root,
+              headGeomName: geomNames.head,
+              pixelBeamNames: isDirectBeamPixel
+                ? Array.from({ length: pixelCount }, (_, i) => makeUniqueName(`Pixel${i + 1}`, usedGeomNames))
+                : [],
+            },
+          ];
 
-    lines.push(`      <Beam Name="${escapeXml(geomNames.beam)}" Model="${escapeXml(pixelModel)}" Position="${rootIdentityPos}" ${beamAttrs} />`);
+    if (!isDirectBeamPixel) {
+      lines.push(`      <Beam Name="${escapeXml(geomNames.beam)}" Model="${escapeXml(pixelModel)}" Position="${rootIdentityPos}" ${beamAttrs} />`);
+    }
+
+    const emitPixelChildren = (grp, gIdx, childIndent) => {
+      for (let i = 0; i < pixelCount; i += 1) {
+        const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
+        const pxPos = formatGdtfMatrix(pxX, 0, pixelZ);
+        if (isDirectBeamPixel) {
+          const pxBeamName = grp.pixelBeamNames[i] || `Pixel${i + 1}`;
+          lines.push(
+            `${childIndent}<Beam Name="${escapeXml(pxBeamName)}" Model="${escapeXml(pixelModel)}" Position="${pxPos}" ${beamAttrs} />`,
+          );
+        } else {
+          const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
+          const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
+          const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
+          lines.push(
+            `${childIndent}<GeometryReference Name="${escapeXml(pxRefName)}" Position="${pxPos}" Geometry="${escapeXml(geomNames.beam)}">`,
+          );
+          lines.push(`${childIndent}  <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
+          lines.push(`${childIndent}</GeometryReference>`);
+        }
+      }
+    };
 
     if (isTiltBar) {
       const baseModel = modelEntries.find((m) => m.key === 'base').name;
@@ -534,17 +577,7 @@ export function buildGdtfDescriptionXml(project) {
       groups.forEach((grp, gIdx) => {
         lines.push(`      <Geometry Name="${escapeXml(grp.rootGeomName)}" Model="${escapeXml(baseModel)}" Position="${rootIdentityPos}">`);
         lines.push(`        <Axis Name="${escapeXml(grp.headGeomName)}" Model="${escapeXml(headModel)}" Position="${hPos}">`);
-        for (let i = 0; i < pixelCount; i += 1) {
-          const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
-          const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
-          const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
-          const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
-          lines.push(
-            `          <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
-          );
-          lines.push(`            <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
-          lines.push('          </GeometryReference>');
-        }
+        emitPixelChildren(grp, gIdx, '          ');
         lines.push('        </Axis>');
         appendExtraUnusedGeoms(grp.rootGeomName, '        ');
         lines.push('      </Geometry>');
@@ -553,17 +586,7 @@ export function buildGdtfDescriptionXml(project) {
       const bodyModel = modelEntries.find((m) => m.key === 'body').name;
       groups.forEach((grp, gIdx) => {
         lines.push(`      <Geometry Name="${escapeXml(grp.rootGeomName)}" Model="${escapeXml(bodyModel)}" Position="${rootIdentityPos}">`);
-        for (let i = 0; i < pixelCount; i += 1) {
-          const pxX = -pxLayout.usableLenX / 2 + pxLayout.pitchM * (i + 0.5);
-          const dmxOffset = grp.commonChCount + 1 + i * pxChCount;
-          const baseRefName = gIdx === 0 ? `Pixel${i + 1}` : `Pixel${i + 1}_M${gIdx + 1}`;
-          const pxRefName = makeUniqueName(baseRefName, usedGeomNames);
-          lines.push(
-            `        <GeometryReference Name="${escapeXml(pxRefName)}" Position="${formatGdtfMatrix(pxX, 0, pixelZ)}" Geometry="${escapeXml(geomNames.beam)}">`,
-          );
-          lines.push(`          <Break DMXBreak="1" DMXOffset="${dmxOffset}" />`);
-          lines.push('        </GeometryReference>');
-        }
+        emitPixelChildren(grp, gIdx, '        ');
         appendExtraUnusedGeoms(grp.rootGeomName, '        ');
         lines.push('      </Geometry>');
       });
@@ -610,34 +633,51 @@ export function buildGdtfDescriptionXml(project) {
       });
     }
 
-    // ピクセル制御モード時は 1ピクセル分の雛形チャンネルを Geometry="Pixel"（DMXBreak="Overwrite"）で出力
+    // ピクセル制御モード時は GeometryReference 用雛形（Overwrite）または個別 Beam 用チャンネルを展開出力
     if (isPixel) {
       const pxChannels = project.pixelConfig?.pixelChannels || [];
-      pxChannels.forEach((px, idx) => {
-        const tempCh = {
-          offset: idx + 1,
-          resolution: 1,
-          highlightVal: px.highlightVal ?? 255,
-          master: 'None',
-          snap: false,
-          functions: [
-            {
-              name: sanitizeGdtfName(px.attribute, 'PixelFunc'),
-              attribute: px.attribute,
-              dmxFrom: 0,
-              dmxTo: 255,
-              defaultVal: px.defaultVal ?? 255,
-              physicalFrom: 0,
-              physicalTo: 1,
-              wheelId: '',
-              channelSets: [],
-            },
-          ],
-        };
-        emitDmxChannelXml(lines, tempCh, geomNames.beam, idx + 1, wheelMap, emitterMap, {
-          dmxBreak: 'Overwrite',
-        });
+      const makeTempPixelChannel = (px, offsetVal) => ({
+        offset: offsetVal,
+        resolution: 1,
+        highlightVal: px.highlightVal ?? 255,
+        master: 'None',
+        snap: false,
+        functions: [
+          {
+            name: sanitizeGdtfName(px.attribute, 'PixelFunc'),
+            attribute: px.attribute,
+            dmxFrom: 0,
+            dmxTo: 255,
+            defaultVal: px.defaultVal ?? 255,
+            physicalFrom: 0,
+            physicalTo: 1,
+            wheelId: '',
+            channelSets: [],
+          },
+        ],
       });
+
+      if (isDirectBeamPixel) {
+        const grp = modeGroupMap.get(mode);
+        const pixelCount = getEffectivePixelCount(project);
+        const pxChCount = Math.max(1, pxChannels.length);
+        for (let i = 0; i < pixelCount; i += 1) {
+          const targetBeam = grp?.pixelBeamNames?.[i] || `Pixel${i + 1}`;
+          const baseOffset = (grp?.commonChCount ?? 0) + 1 + i * pxChCount;
+          pxChannels.forEach((px, idx) => {
+            const off = baseOffset + idx;
+            emitDmxChannelXml(lines, makeTempPixelChannel(px, off), targetBeam, off, wheelMap, emitterMap, {
+              dmxBreak: '1',
+            });
+          });
+        }
+      } else {
+        pxChannels.forEach((px, idx) => {
+          emitDmxChannelXml(lines, makeTempPixelChannel(px, idx + 1), geomNames.beam, idx + 1, wheelMap, emitterMap, {
+            dmxBreak: 'Overwrite',
+          });
+        });
+      }
     }
 
     lines.push('        </DMXChannels>');

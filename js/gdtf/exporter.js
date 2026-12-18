@@ -3,6 +3,7 @@
  * JSZip を用いて GDTF パッケージ（.gdtf ZIP アーカイブ）を構築・ダウンロードする
  */
 
+import { isAttributeDictionaryLoaded } from './attributeResolver.js';
 import { buildGdtfDescriptionXml } from './xmlBuilder.js';
 import {
   buildPartObject3D,
@@ -26,6 +27,11 @@ import { sanitizeArchiveFileNamePart, sanitizeGdtfName } from './sanitize.js';
 export async function buildGdtfPackage(project) {
   if (typeof window === 'undefined' || typeof window.JSZip !== 'function') {
     throw new Error('JSZip ライブラリが読み込まれていません。');
+  }
+  if (!isAttributeDictionaryLoaded()) {
+    throw new Error(
+      'GDTF 属性辞書 (data/gdtf-attributes.json) が読み込めていないため .gdtf を生成できません。ローカル HTTP サーバー経由で開いているか確認し、辞書を再読み込みしてください。',
+    );
   }
 
   const zip = new window.JSZip();

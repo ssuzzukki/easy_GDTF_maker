@@ -60,6 +60,7 @@ export function createDefaultProject(templateId = 'static_par') {
       tpl.id === 'led_wash_bar'
         ? {
             pixelCount: 8,
+            outputMode: 'reference', // 'reference' | 'direct_beams'
             presetId: 'rgbw',
             pixelChannels: [
               { attribute: 'ColorAdd_R', label: 'Red', defaultVal: 255, highlightVal: 255 },
@@ -70,6 +71,7 @@ export function createDefaultProject(templateId = 'static_par') {
           }
         : {
             pixelCount: 10,
+            outputMode: 'reference', // 'reference' | 'direct_beams'
             presetId: 'rgb',
             pixelChannels: [
               { attribute: 'ColorAdd_R', label: 'Red', defaultVal: 255, highlightVal: 255 },
@@ -1194,6 +1196,7 @@ export function migrateProjectData(raw) {
     },
     pixelConfig: {
       pixelCount: Math.round(toFiniteNumber(raw?.pixelConfig?.pixelCount, base.pixelConfig.pixelCount, 1, 300)),
+      outputMode: raw?.pixelConfig?.outputMode === 'direct_beams' ? 'direct_beams' : 'reference',
       presetId: String(raw?.pixelConfig?.presetId || base.pixelConfig.presetId),
       pixelChannels: rawPixelChannels.map((px) => ({
         attribute: String(px?.attribute || 'Dimmer'),

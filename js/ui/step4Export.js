@@ -3,6 +3,7 @@
  * Step 4：バリデーション結果表示・サムネイル生成/アップロード・.gdtf 書き出しUI
  */
 
+import { isAttributeDictionaryLoaded } from '../gdtf/attributeResolver.js';
 import { validateProject } from '../gdtf/validator.js';
 import { buildGdtfPackage, triggerBrowserDownload } from '../gdtf/exporter.js';
 import { convertImageFileToGoboPng } from '../gdtf/goboGenerator.js';
@@ -32,6 +33,11 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
         ${result.errors.map((e) => `<li class="alert-item alert-error">[エラー] ${escapeXml(e)}</li>`).join('')}
         ${result.warnings.map((w) => `<li class="alert-item alert-warn">[注意] ${escapeXml(w)}</li>`).join('')}
       </ul>
+      ${
+        !isAttributeDictionaryLoaded()
+          ? '<div style="margin-top: 8px;"><button type="button" class="btn btn-primary btn-sm" id="btnReloadAttrDict">属性辞書を再読み込み (data/gdtf-attributes.json)</button></div>'
+          : ''
+      }
     </div>
 
     <div class="section-box">
@@ -77,6 +83,10 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
       <span></span>
     </div>
   `;
+
+  container.querySelector('#btnReloadAttrDict')?.addEventListener('click', async () => {
+    await actions.reloadAttributeDictionary?.();
+  });
 
   container.querySelector('#btnCaptureThumb')?.addEventListener('click', () => {
     const dataUrl = actions.captureThumbnail();

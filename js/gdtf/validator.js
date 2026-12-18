@@ -3,6 +3,7 @@
  * プロジェクト設定の整合性チェック（日本語エラー / 警告メッセージ生成）
  */
 
+import { getAttributeDictionaryLoadError, isAttributeDictionaryLoaded } from './attributeResolver.js';
 import { hasInvalidGdtfNameChars, sanitizeGdtfName } from './sanitize.js';
 import {
   getEffectivePixelCount,
@@ -22,6 +23,14 @@ export function validateProject(project, totalVertexCount = 0) {
   const isCustom = isCustomProject(project);
   const customTree = isCustom ? resolveCustomNodes(project) : null;
   const isPixel = !isCustom && isPixelProject(project);
+
+  // 0. GDTF 属性辞書読み込み必須チェック（未読込だと全属性が Control.Control に退化するため書き出しを止める）
+  if (!isAttributeDictionaryLoaded()) {
+    const detail = getAttributeDictionaryLoadError();
+    errors.push(
+      `GDTF 属性辞書 (data/gdtf-attributes.json) が読み込めていないため書き出しできません${detail ? `（${detail}）` : ''}。ローカル HTTP サーバー経由で開いているか確認し、「属性辞書を再読み込み」を実行してください。`,
+    );
+  }
 
   // 1. 基本メタデータと Annex C Name 制約
   if (!project.meta?.manufacturer?.trim()) {
@@ -132,8 +141,12 @@ export function validateProject(project, totalVertexCount = 0) {
     const customAxisPanTilt = new Map(); // nodeId -> { node, hasPan, hasTilt }
     const multiGeomAttrMap = new Map(); // visual/motion attr -> Set<effectiveRole>
     const VISUAL_MULTI_ATTRS = new Set(['Dimmer', 'Pan', 'Tilt', 'ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B', 'ColorAdd_W', 'Shutter1']);
+    const LIGHTING_ATTR_RE = /^(?:Dimmer|Shutter|Strobe|Color|Gobo|Beam|Prism|Zoom|Focus|Iris|Frost|CTO|CTC|CTB|Effects)/i;
     const channelById = new Map((mode.channels || []).map((c) => [c.id, c]));
     let maxCh = 0;
+    let hasPanOrTilt = false;
+    let hasLightingAttr = false;
+    const warnedMissingModelAxisIds = new Set();
 
     for (const ch of mode.channels || []) {
       const start = Number(ch.offset) || 0;
@@ -179,6 +192,8 @@ export function validateProject(project, totalVertexCount = 0) {
             if (!multiGeomAttrMap.has(primaryAttr)) multiGeomAttrMap.set(primaryAttr, new Set());
             multiGeomAttrMap.get(primaryAttr).add(effectiveRole);
           }
+          if (primaryAttr === 'Pan' || primaryAttr === 'Tilt') hasPanOrTilt = true;
+          if (LIGHTING_ATTR_RE.test(primaryAttr)) hasLightingAttr = true;
         }
         if (isCustom) {
           if ((primaryAttr === 'Pan' || primaryAttr === 'Tilt') && customNode) {
@@ -191,6 +206,12 @@ export function validateProject(project, totalVertexCount = 0) {
               if (primaryAttr === 'Pan') entry.hasPan = true;
               if (primaryAttr === 'Tilt') entry.hasTilt = true;
               customAxisPanTilt.set(customNode.id, entry);
+              if (!customNode.hasModel && !warnedMissingModelAxisIds.has(customNode.id)) {
+                warnedMissingModelAxisIds.add(customNode.id);
+                warnings.push(
+                  `モード「${mode.name}」の回転軸「${customNode.safeName}」が「3Dモデルなし」になっています。MagicVis 等一部のビジュアライザでは Axis に 3D モデルが無いと Pan / Tilt が動かない場合があります。`,
+                );
+              }
             }
           }
         } else {
@@ -308,6 +329,21 @@ export function validateProject(project, totalVertexCount = 0) {
     if (multiGeomAttrs.length > 0) {
       warnings.push(
         `モード「${mode.name}」で主要属性（${multiGeomAttrs.join(', ')}）が複数の部位に割り当てられています。GDTF 1.2 仕様上は有効ですが、MagicVis 等一部のビジュアライザでは 1 系統のみ描画される場合があります。`,
+      );
+    }
+
+    if (isCustom && hasPanOrTilt && customTree?.resolvedList.some((n) => n.type === 'beam' && n.raw?.beam?.beamType === 'Rectangle')) {
+      warnings.push(
+        `モード「${mode.name}」では Pan / Tilt と BeamType="Rectangle" を併用しています。MagicQ / MagicVis 等では Rectangle が別種別扱いになり首振りしない場合があるため、動く確認を優先する場合は Spot をご検討ください。`,
+      );
+    }
+
+    const hasActiveBeam = isCustom
+      ? Boolean(customTree?.resolvedList.some((n) => n.type === 'beam' && n.raw?.beam?.beamType !== 'None'))
+      : project.beam?.beamType !== 'None';
+    if (!isPixel && hasActiveBeam && !hasLightingAttr) {
+      warnings.push(
+        `モード「${mode.name}」に発光・調光系チャンネル（Dimmer / RGB / Color / Shutter 等）がありませんが、Beam パーツが残っています。光を出さない制御・ヘイズ専用機材の場合は Step 2 で Beam を削除（または BeamType="None" に）してください。`,
       );
     }
 

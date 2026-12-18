@@ -261,11 +261,12 @@ function renderPixelConfigHtml(project, activeMode) {
   const commonEnd = getNextFreeOffset(activeMode.channels) - 1;
   const pxChCount = (cfg.pixelChannels || []).length;
   const totalCh = commonEnd + pixelCount * pxChCount;
+  const outputMode = cfg.outputMode === 'direct_beams' ? 'direct_beams' : 'reference';
 
   return `
     <div class="section-box">
       <h2 class="section-title">${isWashBar ? 'LEDウォッシャーバー ピクセル展開設定' : 'LEDテープ ピクセル展開設定'}</h2>
-      <div class="form-grid">
+      <div class="form-grid-3">
         <label class="field">
           <span class="field-label">${isWashBar ? 'レンズ / セル数' : 'ピクセル数'}</span>
           <input type="number" min="1" max="${maxCount}" id="step3PixelCount" value="${pixelCount}" />
@@ -278,11 +279,19 @@ function renderPixelConfigHtml(project, activeMode) {
             ).join('')}
           </select>
         </label>
+        <label class="field">
+          <span class="field-label">GDTF ピクセル出力方式</span>
+          <select id="step3PixelOutputMode">
+            <option value="reference" ${outputMode === 'reference' ? 'selected' : ''}>標準 (GeometryReference / 軽量)</option>
+            <option value="direct_beams" ${outputMode === 'direct_beams' ? 'selected' : ''}>個別 Beam 直接展開 (MagicVis 向け)</option>
+          </select>
+        </label>
       </div>
       <p class="hint-text" style="margin-top: 8px;">
         合計チャンネル数: <strong class="mono">${totalCh}ch</strong>
         （共通 ${commonEnd}ch ＋ ${pixelCount}ピクセル × ${pxChCount}ch）
         ${totalCh > 512 ? '<span style="color: #f3c46b;"> ※ 512ch を超えています</span>' : ''}
+        ${outputMode === 'direct_beams' ? '<br>※ 各ピクセルを個別の &lt;Beam&gt; として展開し、MagicVis 等でピクセルごとの色変化を描画しやすくします。' : ''}
       </p>
     </div>
   `;
@@ -843,6 +852,12 @@ function bindPixelEvents(container, project, actions) {
       highlightVal: 255,
     }));
     actions.onGeometryOrDataChange();
+    actions.rerenderCurrentStep();
+  });
+
+  container.querySelector('#step3PixelOutputMode')?.addEventListener('change', (e) => {
+    project.pixelConfig.outputMode = e.target.value === 'direct_beams' ? 'direct_beams' : 'reference';
+    actions.onSoftChange();
     actions.rerenderCurrentStep();
   });
 }

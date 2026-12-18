@@ -39,7 +39,9 @@ if (typeof globalThis.FileReader === 'undefined') {
   };
 }
 
-const { setAttributeDictionary } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/attributeResolver.js')).href);
+const { isAttributeDictionaryLoaded, setAttributeDictionary } = await import(
+  pathToFileURL(path.join(repoDir, 'js/gdtf/attributeResolver.js')).href
+);
 const {
   buildSpinDirectionChannelSets,
   createCustomNode,
@@ -690,7 +692,8 @@ test('Custom template supports 0-beam fixtures (e.g. smoke machine) and nested A
 
   const vComp = validateProject(complex, 200);
   assert.equal(vComp.isValid, true, vComp.errors.join('; '));
-  assert.equal(vComp.warnings.length, 0, vComp.warnings.join('; '));
+  assert.ok(!vComp.warnings.some((w) => w.includes('3Dモデルなし')), 'HeadTilt has model so should not warn');
+  assert.ok(vComp.warnings.some((w) => w.includes('Rectangle')), 'Tilt + Rectangle triggers compatibility note');
 
   const { xml: compXml } = buildGdtfDescriptionXml(complex);
   assert.ok(compXml.includes('<Axis Name="HeadTilt"'));
@@ -1178,8 +1181,129 @@ test('inspectGdtfPackage round-trips exported moving spot & pixel wash bar .gdtf
     assert.ok(!specInspect.checks.warnings.some((w) => w.includes('ModeMaster')), 'ChannelFunction ModeMaster must be accepted');
     assert.ok(specInspect.checks.infos.some((i) => i.includes('SVG 形式')), 'SVG model should be reported as info');
     assert.ok(specInspect.checks.warnings.some((w) => w.includes('.gltf 形式')), '.gltf should trigger spec warning');
+
+    // 5. 主要属性が Control.Control へ退化した .gdtf を読み込んだとき注意が出ること
+    const degradedZip = new JSZip();
+    degradedZip.file(
+      'description.xml',
+      `<GDTF DataVersion="1.2">
+        <FixtureType Name="Degraded" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000002">
+          <AttributeDefinitions>
+            <ActivationGroups />
+            <FeatureGroups><FeatureGroup Name="Control"><Feature Name="Control" /></FeatureGroup></FeatureGroups>
+            <Attributes>
+              <Attribute Name="Dimmer" Feature="Control.Control" />
+              <Attribute Name="ColorAdd_R" Feature="Control.Control" />
+            </Attributes>
+          </AttributeDefinitions>
+          <PhysicalDescriptions />
+          <Models><Model Name="Body" Length="0.2" Width="0.2" Height="0.2" PrimitiveType="Cube" /></Models>
+          <Geometries><Geometry Name="Body" Model="Body" /></Geometries>
+          <DMXModes>
+            <DMXMode Name="M1" Geometry="Body">
+              <DMXChannels>
+                <DMXChannel DMXBreak="1" Offset="1" Geometry="Body"><LogicalChannel Attribute="Dimmer"><ChannelFunction Attribute="Dimmer" DMXFrom="0/1" Default="0/1" /></LogicalChannel></DMXChannel>
+              </DMXChannels>
+            </DMXMode>
+          </DMXModes>
+        </FixtureType>
+      </GDTF>`,
+    );
+    const degradedInspect = await inspectGdtfPackage(await degradedZip.generateAsync({ type: 'uint8array' }), {
+      JSZip,
+      fileName: 'degraded.gdtf',
+    });
+    assert.ok(degradedInspect.checks.warnings.some((w) => w.includes('Control.Control') && w.includes('Dimmer')));
   } finally {
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
   }
+});
+
+test('Attribute dictionary guard blocks export when unloaded and exported XML avoids Control.Control fallback', async () => {
+  assert.equal(isAttributeDictionaryLoaded(), true);
+
+  // 1. 全テンプレート・サンプルで標準属性が Control.Control に退化していないこと
+  const coreAttrs = ['Dimmer', 'ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B', 'Pan', 'Tilt', 'Shutter1', 'Gobo1', 'Color1'];
+  for (const tplId of ['static_par', 'moving_head', 'led_tape_single', 'led_tape_pixel', 'led_wash_bar', 'custom']) {
+    const p = createDefaultProject(tplId);
+    const { xml } = buildGdtfDescriptionXml(p);
+    const parsed = parseGdtfDescriptionXml(xml);
+    for (const a of parsed.attributeDefinitions.attributes) {
+      if (coreAttrs.includes(a.name)) {
+        assert.notEqual(a.feature, 'Control.Control', `${tplId}: ${a.name} fell back to Control.Control`);
+      }
+    }
+  }
+  const spotXml = buildGdtfDescriptionXml(createSamplePreset('sample_moving_spot_14ch')).xml;
+  const spotParsed = parseGdtfDescriptionXml(spotXml);
+  assert.ok(spotParsed.attributeDefinitions.activationGroups.length > 0, 'ActivationGroups must not be empty');
+
+  // 2. 辞書未読込時は validateProject がエラーになり、buildGdtfPackage が拒否されること
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+  setAttributeDictionary([]);
+  try {
+    assert.equal(isAttributeDictionaryLoaded(), false);
+    const par = createDefaultProject('static_par');
+    const v = validateProject(par, 100);
+    assert.equal(v.isValid, false);
+    assert.ok(v.errors.some((e) => e.includes('属性辞書')));
+    await assert.rejects(() => buildGdtfPackage(par), /属性辞書/);
+  } finally {
+    setAttributeDictionary(attrJson.attributes);
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+test('Pixel direct_beams output mode emits individual Beam elements and visualizer compatibility warnings work', async () => {
+  // 1. direct_beams モードで LED テープが GeometryReference ではなく個別 Beam で展開されること
+  const tape = createDefaultProject('led_tape_pixel');
+  tape.pixelConfig.pixelCount = 4;
+  tape.pixelConfig.outputMode = 'direct_beams';
+  const vTape = validateProject(tape, 100);
+  assert.equal(vTape.isValid, true, vTape.errors.join('; '));
+
+  const { xml: tapeXml } = buildGdtfDescriptionXml(tape);
+  const tapeParsed = parseGdtfDescriptionXml(tapeXml);
+  assert.ok(!tapeXml.includes('<GeometryReference '), 'direct_beams must not emit GeometryReference');
+  assert.ok(tapeXml.includes('<Beam Name="Pixel1"'));
+  assert.ok(tapeXml.includes('<Beam Name="Pixel4"'));
+  assert.equal(tapeParsed.dmxModes[0].footprint, 13); // 1 common Dimmer + 4 * 3 RGB
+
+  // 2. 制御専用 (発光属性なし) に Beam が残っている場合・Axis モデルなし・Rectangle+Pan の注意検出
+  const ctrl = createDefaultProject('custom');
+  ctrl.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Control1', 'root', 1, 0, 255, 0, 1), geometryId: 'node_body' },
+  ];
+  const vCtrl = validateProject(ctrl, 100);
+  assert.equal(vCtrl.isValid, true);
+  assert.ok(vCtrl.warnings.some((w) => w.includes('Beam パーツが残っています')));
+
+  const axisProj = createDefaultProject('custom');
+  const body = axisProj.customConfig.nodes[0];
+  const axNoModel = createCustomNode('axis', {
+    id: 'n_ax_nomodel',
+    name: 'PanAxis',
+    parentId: body.id,
+    part: { hasModel: false },
+  });
+  const rectBeam = createCustomNode('beam', {
+    id: 'n_rect_b',
+    name: 'RectBeam',
+    parentId: axNoModel.id,
+    beam: { beamType: 'Rectangle', throwRatio: 1.5, rectangleRatio: 1.7778 },
+  });
+  axisProj.customConfig.nodes = [body, axNoModel, rectBeam];
+  axisProj.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270), geometryId: axNoModel.id },
+    { ...createSimpleChannel(3, 'Dimmer', 'beam', 1, 0, 255, 0, 1), geometryId: rectBeam.id },
+  ];
+  const vAx = validateProject(axisProj, 100);
+  assert.equal(vAx.isValid, true);
+  assert.ok(vAx.warnings.some((w) => w.includes('3Dモデルなし')));
+  assert.ok(vAx.warnings.some((w) => w.includes('Rectangle')));
 });

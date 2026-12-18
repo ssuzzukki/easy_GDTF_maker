@@ -826,6 +826,38 @@ export function runImportedGdtfChecks(parsed, options = {}) {
     errors.push(`Geometry 名が重複しています: ${[...new Set(parsed.duplicateGeometryNames)].join(', ')}`);
   }
 
+  // 主要標準属性が Control.Control へ退化していないか確認
+  const CORE_NON_CONTROL_ATTRS = new Set([
+    'Dimmer',
+    'Pan',
+    'Tilt',
+    'Shutter1',
+    'Shutter1Strobe',
+    'ColorAdd_R',
+    'ColorAdd_G',
+    'ColorAdd_B',
+    'ColorAdd_W',
+    'ColorAdd_WW',
+    'ColorAdd_CW',
+    'ColorAdd_RY',
+    'ColorAdd_UV',
+    'Color1',
+    'Gobo1',
+    'Gobo2',
+    'Zoom',
+    'Focus1',
+    'Prism1',
+    'Frost1',
+  ]);
+  const degradedAttrs = parsed.attributeDefinitions.attributes
+    .filter((a) => CORE_NON_CONTROL_ATTRS.has(a.name) && (a.feature === 'Control.Control' || !a.feature))
+    .map((a) => a.name);
+  if (degradedAttrs.length > 0) {
+    warnings.push(
+      `主要属性（${degradedAttrs.slice(0, 6).join(', ')}）の Feature が Control.Control になっています。属性辞書が未読込のまま書き出された可能性があります（他のソフトで属性の意味が失われることがあります）。`,
+    );
+  }
+
   // 2. 同梱アセット整合性
   for (const f of missingModelFiles) {
     errors.push(`Model が参照する 3D ファイルが見つかりません: ${f}`);
