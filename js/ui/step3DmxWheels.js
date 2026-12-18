@@ -4,7 +4,13 @@
  */
 
 import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
-import { buildSpinDirectionChannelSets, createSimpleChannel, createWheelChannel, removeChannelFromMode } from '../state/projectState.js';
+import {
+  buildSpinDirectionChannelSets,
+  createSimpleChannel,
+  createStrobeChannel,
+  createWheelChannel,
+  removeChannelFromMode,
+} from '../state/projectState.js';
 import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
 import {
   getEffectivePixelCount,
@@ -918,7 +924,9 @@ function bindDmxEvents(container, project, activeMode, actions) {
       );
 
       let newCh;
-      if (pItem.needsWheelKind) {
+      if (pItem.isStrobe) {
+        newCh = createStrobeChannel(nextOffset, isCustom ? 'beam' : roleOrNodeId);
+      } else if (pItem.needsWheelKind) {
         const matchedWheel = (project.wheels || []).find((w) => w.type === pItem.needsWheelKind);
         newCh = createWheelChannel(nextOffset, resolvedAttr, isCustom ? 'beam' : roleOrNodeId, matchedWheel?.id || '', {
           defaultVal: pItem.defaultVal ?? 0,

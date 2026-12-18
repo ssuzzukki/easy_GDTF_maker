@@ -284,7 +284,7 @@ function createDefaultDmxModes(templateId) {
         id: 'mode_1',
         name: 'PixelMode',
         // ピクセル制御モードでは channels は「共通チャンネル（Body）」を表す
-        channels: [createSimpleChannel(1, 'Dimmer', 'root', 1, 255, 255, 0, 1, 'Grand')],
+        channels: [createSimpleChannel(1, 'Dimmer', 'root', 1, 0, 255, 0, 1, 'Grand')],
       },
     ];
   }
@@ -341,7 +341,7 @@ export function buildDefaultWashBarChannels(hasTilt = true, pixelMode = false) {
   if (pixelMode) {
     channels.push(createSimpleChannel(offset, 'Dimmer', 'root', 1, 0, 255, 0, 1, 'Grand'));
     offset += 1;
-    channels.push(createSimpleChannel(offset, 'Shutter1Strobe', 'root', 1, 0, 0, 0, 20));
+    channels.push(createStrobeChannel(offset, 'root'));
     offset += 1;
     channels.push(createSimpleChannel(offset, 'Zoom', 'root', 1, 128, 128, 8, 45));
     return channels;
@@ -349,7 +349,7 @@ export function buildDefaultWashBarChannels(hasTilt = true, pixelMode = false) {
 
   channels.push(createSimpleChannel(offset, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'));
   offset += 1;
-  channels.push(createSimpleChannel(offset, 'Shutter1Strobe', 'beam', 1, 0, 0, 0, 20));
+  channels.push(createStrobeChannel(offset, 'beam'));
   offset += 1;
   channels.push(createSimpleChannel(offset, 'ColorAdd_R', 'beam', 1, 255, 255, 0, 1));
   offset += 1;
@@ -380,6 +380,52 @@ export function buildSpinDirectionChannelSets(startDmx = 0, endDmx = 255, maxSpe
     { name: 'Stop', dmxFrom: stopStart, physicalFrom: 0, physicalTo: 0 },
     { name: 'CCW', dmxFrom: ccwStart, physicalFrom: 0, physicalTo: absMax },
   ];
+}
+
+export function createStrobeChannel(offset, geometryRole = 'beam') {
+  return {
+    id: `ch_${Math.random().toString(36).slice(2, 9)}`,
+    offset,
+    resolution: 1,
+    geometryRole,
+    highlightVal: 0,
+    master: 'None',
+    snap: false,
+    functions: [
+      {
+        id: `cf_${Math.random().toString(36).slice(2, 9)}`,
+        name: 'Open',
+        attribute: 'Shutter1',
+        dmxFrom: 0,
+        dmxTo: 9,
+        defaultVal: 0,
+        physicalFrom: 1,
+        physicalTo: 1,
+        wheelId: '',
+        excludeOpenFromAutoSplit: false,
+        modeMasterChannelId: '',
+        modeFrom: 0,
+        modeTo: 255,
+        channelSets: [],
+      },
+      {
+        id: `cf_${Math.random().toString(36).slice(2, 9)}`,
+        name: 'Strobe',
+        attribute: 'Shutter1Strobe',
+        dmxFrom: 10,
+        dmxTo: 255,
+        defaultVal: 10,
+        physicalFrom: 1,
+        physicalTo: 20,
+        wheelId: '',
+        excludeOpenFromAutoSplit: false,
+        modeMasterChannelId: '',
+        modeFrom: 0,
+        modeTo: 255,
+        channelSets: [],
+      },
+    ],
+  };
 }
 
 export function createSimpleChannel(
@@ -496,7 +542,7 @@ export function createSamplePreset(sampleId) {
           createSimpleChannel(2, 'ColorAdd_G', 'beam', 1, 255, 255, 0, 1),
           createSimpleChannel(3, 'ColorAdd_B', 'beam', 1, 255, 255, 0, 1),
           createSimpleChannel(4, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'),
-          createSimpleChannel(5, 'Shutter1Strobe', 'beam', 1, 0, 0, 0, 20),
+          createStrobeChannel(5, 'beam'),
           createSimpleChannel(6, 'ColorMacro1', 'beam', 1, 0, 0, 0, 1),
           createSimpleChannel(7, 'Effects1Rate', 'root', 1, 0, 0, 0, 1),
         ],

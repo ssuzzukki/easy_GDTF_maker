@@ -48,6 +48,7 @@ const {
   createDefaultProject,
   createSamplePreset,
   createSimpleChannel,
+  createStrobeChannel,
   createWheelChannel,
   parseProjectJson,
   removeChannelFromMode,
@@ -1337,4 +1338,101 @@ test('Pixel direct_beams output mode emits individual Beam elements and visualiz
   const v100 = validateProject(tape, 100);
   assert.equal(v100.isValid, true);
   assert.ok(v100.warnings.some((w) => w.includes('86 ピクセル')));
+});
+
+test('Console/Visualizer compatibility: ActivationGroup expansion, Dimmer default 0, 2-range Strobe, GLB Model dimensions, MainAttribute, and DMXChannel sort', async () => {
+  // 1. (n) 付き ActivationGroup の展開 & MainAttribute 出力（存在しない親属性は出力しない）
+  const spot = createSamplePreset('sample_moving_spot_14ch');
+  const { xml: spotXml } = buildGdtfDescriptionXml(spot);
+  assert.ok(!spotXml.includes('(n)'), 'ActivationGroup must not contain literal (n)');
+  assert.ok(spotXml.includes('<ActivationGroup Name="Gobo1" />'));
+  assert.ok(spotXml.includes('<ActivationGroup Name="Gobo2" />'));
+  assert.ok(spotXml.includes('<ActivationGroup Name="Gobo2Pos" />'));
+  assert.match(spotXml, /<Attribute Name="Gobo1WheelSpin"[^>]*ActivationGroup="Gobo1"[^>]*MainAttribute="Gobo1"/);
+  assert.match(spotXml, /<Attribute Name="Gobo2WheelSpin"[^>]*ActivationGroup="Gobo2"[^>]*MainAttribute="Gobo2"/);
+  assert.match(spotXml, /<Attribute Name="Gobo2PosRotate"[^>]*ActivationGroup="Gobo2Pos"[^>]*MainAttribute="Gobo2Pos"/);
+  assert.match(spotXml, /<Attribute Name="Gobo1"[^>]*ActivationGroup="Gobo1"/);
+  assert.match(spotXml, /<Attribute Name="Gobo2"[^>]*ActivationGroup="Gobo2"/);
+
+  // 親属性が存在しない場合は MainAttribute を出力しないこと
+  const orphan = createDefaultProject('static_par');
+  orphan.dmxModes[0].channels.push(createSimpleChannel(5, 'Gobo1WheelSpin', 'beam', 1, 0, 0, -180, 180));
+  const { xml: orphanXml } = buildGdtfDescriptionXml(orphan);
+  assert.ok(!orphanXml.includes('MainAttribute="Gobo1"'), 'MainAttribute must not dangle when Gobo1 is absent');
+
+  // 2. led_tape_pixel の Dimmer 既定値が 0/1 であること
+  const tape = createDefaultProject('led_tape_pixel');
+  const { xml: tapeXml } = buildGdtfDescriptionXml(tape);
+  assert.match(tapeXml, /Attribute="Dimmer"[\s\S]*?DMXFrom="0\/1" Default="0\/1"/);
+
+  // 3. Strobe チャンネルが Open (0..9, Shutter1) と Strobe (10..255, Shutter1Strobe) の2区間かつ MainAttribute="Shutter1" であること
+  for (const proj of [
+    createDefaultProject('led_wash_bar'),
+    createSamplePreset('sample_led_par_7ch'),
+    createSamplePreset('sample_wash_bar_tilt_pixel'),
+  ]) {
+    const v = validateProject(proj, 200);
+    assert.equal(v.isValid, true, v.errors.join('; '));
+    const { xml } = buildGdtfDescriptionXml(proj);
+    assert.match(xml, /<Attribute Name="Shutter1Strobe"[^>]*MainAttribute="Shutter1"/);
+    assert.match(xml, /<ChannelFunction Name="Open" Attribute="Shutter1" DMXFrom="0\/1" Default="0\/1" PhysicalFrom="1" PhysicalTo="1"/);
+    assert.match(xml, /<ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="10\/1" Default="10\/1" PhysicalFrom="1" PhysicalTo="20"/);
+  }
+
+  const standaloneStrobe = createStrobeChannel(5, 'beam');
+  assert.equal(standaloneStrobe.functions.length, 2);
+  assert.equal(standaloneStrobe.functions[0].attribute, 'Shutter1');
+  assert.equal(standaloneStrobe.functions[1].attribute, 'Shutter1Strobe');
+
+  // 4. DMXChannel が DMX Offset 昇順で出力されること
+  const unsorted = createDefaultProject('static_par');
+  unsorted.dmxModes[0].channels = [
+    createSimpleChannel(4, 'ColorAdd_B', 'beam', 1, 0, 255, 0, 1),
+    createSimpleChannel(1, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'),
+    createSimpleChannel(3, 'ColorAdd_G', 'beam', 1, 0, 255, 0, 1),
+    createSimpleChannel(2, 'ColorAdd_R', 'beam', 1, 0, 255, 0, 1),
+  ];
+  const { xml: sortedXml } = buildGdtfDescriptionXml(unsorted);
+  const offsets = [...sortedXml.matchAll(/<DMXChannel[^>]*Offset="(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(offsets, [1, 2, 3, 4]);
+
+  // 5. 各テンプレートで <Model L/W/H> と書き出した GLB の実寸バウンディングボックスが一致すること
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+  const loader = new GLTFLoader();
+  try {
+    for (const p of [
+      createDefaultProject('static_par'),
+      createDefaultProject('moving_head'),
+      createDefaultProject('led_tape_pixel'),
+      createDefaultProject('led_wash_bar'),
+      createDefaultProject('custom'),
+    ]) {
+      const pkg = await buildGdtfPackage(p);
+      const buf = await pkg.blob.arrayBuffer();
+      const zip = await JSZip.loadAsync(buf);
+      const descXml = await zip.file('description.xml').async('string');
+      const modelTags = [...descXml.matchAll(/<Model Name="([^"]+)" Length="([^"]+)" Width="([^"]+)" Height="([^"]+)"[^>]*File="([^"]+)"/g)];
+      assert.ok(modelTags.length >= 1);
+      for (const mTag of modelTags) {
+        const [, , lenStr, widStr, hgtStr, fileBase] = mTag;
+        const glbEntry = zip.file(`models/gltf/${fileBase}.glb`);
+        assert.ok(glbEntry, `Missing GLB ${fileBase}.glb`);
+        const glbU8 = await glbEntry.async('uint8array');
+        const glbAb = glbU8.buffer.slice(glbU8.byteOffset, glbU8.byteOffset + glbU8.byteLength);
+        const gltf = await loader.parseAsync(glbAb, '');
+        const box = new THREE.Box3().setFromObject(gltf.scene);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        assert.ok(Math.abs(size.x - Number(lenStr)) < 0.001, `${p.templateId}:${fileBase} Length mismatch`);
+        assert.ok(Math.abs(size.z - Number(widStr)) < 0.001, `${p.templateId}:${fileBase} Width mismatch`);
+        assert.ok(Math.abs(size.y - Number(hgtStr)) < 0.001, `${p.templateId}:${fileBase} Height mismatch`);
+      }
+    }
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });

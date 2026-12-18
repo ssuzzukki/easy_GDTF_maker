@@ -32,7 +32,8 @@ import {
  * プロジェクト全体から GDTF 1.2 description.xml 文字列と、付随するホイールPNGマッピングを生成する
  * @returns {{ xml: string, wheelImages: Array<{ resourceName: string, slotName: string, label: string, dataUrl: string, isAutoNumbered: boolean }> }}
  */
-export function buildGdtfDescriptionXml(project) {
+export function buildGdtfDescriptionXml(project, options = {}) {
+  const modelSizeOverrides = options?.modelSizeOverrides || null;
   const isCustom = isCustomProject(project);
   const customTree = isCustom ? resolveCustomNodes(project) : null;
   const layout = isCustom ? null : computeFixtureLayout(project);
@@ -266,8 +267,9 @@ export function buildGdtfDescriptionXml(project) {
     const modeGeomCandidates = getModeExistingGeomCandidates(mode);
     const usedGeomAttrs = new Set();
 
+    const sortChannelsByOffset = (list) => [...(list || [])].sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
     // NoFeature 以外の既使用組み合わせを先に登録
-    for (const ch of mode.channels || []) {
+    for (const ch of sortChannelsByOffset(mode.channels)) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const rawAttr = sanitizeGdtfName(sortedFuncs[0]?.attribute, 'NoFeature');
       const targetGeom = resolveGeomName(ch.geometryRole, mode, ch);
@@ -276,7 +278,7 @@ export function buildGdtfDescriptionXml(project) {
       }
     }
 
-    for (const ch of mode.channels || []) {
+    for (const ch of sortChannelsByOffset(mode.channels)) {
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const rawAttr = sanitizeGdtfName(sortedFuncs[0]?.attribute, 'NoFeature');
       let targetGeom = resolveGeomName(ch.geometryRole, mode, ch);
@@ -385,8 +387,9 @@ export function buildGdtfDescriptionXml(project) {
   lines.push('      <Attributes>');
   for (const attr of attrDefs.attributes) {
     const agAttr = attr.activationGroup ? ` ActivationGroup="${escapeXml(attr.activationGroup)}"` : '';
+    const mainAttr = attr.mainAttribute ? ` MainAttribute="${escapeXml(attr.mainAttribute)}"` : '';
     const unitAttr = attr.physicalUnit && attr.physicalUnit !== 'None' ? ` PhysicalUnit="${escapeXml(attr.physicalUnit)}"` : '';
-    const openAttr = `        <Attribute Name="${escapeXml(attr.name)}" Pretty="${escapeXml(attr.pretty)}"${agAttr} Feature="${escapeXml(attr.feature)}"${unitAttr}`;
+    const openAttr = `        <Attribute Name="${escapeXml(attr.name)}" Pretty="${escapeXml(attr.pretty)}"${agAttr}${mainAttr} Feature="${escapeXml(attr.feature)}"${unitAttr}`;
     if (attr.subPhysicalUnits && attr.subPhysicalUnits.length > 0) {
       lines.push(`${openAttr}>`);
       for (const sp of attr.subPhysicalUnits) {
@@ -446,8 +449,10 @@ export function buildGdtfDescriptionXml(project) {
   // (4) Models
   lines.push('    <Models>');
   for (const m of modelEntries) {
+    const actualSize =
+      (modelSizeOverrides instanceof Map ? modelSizeOverrides.get(m.key) : modelSizeOverrides?.[m.key]) || m.sizeM;
     lines.push(
-      `      <Model Name="${escapeXml(m.name)}" Length="${formatFloat(m.sizeM.x, 4)}" Width="${formatFloat(m.sizeM.y, 4)}" Height="${formatFloat(m.sizeM.z, 4)}" PrimitiveType="${escapeXml(m.primitiveType)}" File="${escapeXml(m.file)}" />`,
+      `      <Model Name="${escapeXml(m.name)}" Length="${formatFloat(actualSize.x, 4)}" Width="${formatFloat(actualSize.y, 4)}" Height="${formatFloat(actualSize.z, 4)}" PrimitiveType="${escapeXml(m.primitiveType)}" File="${escapeXml(m.file)}" />`,
     );
   }
   lines.push('    </Models>');
@@ -623,10 +628,11 @@ export function buildGdtfDescriptionXml(project) {
     lines.push(`      <DMXMode Name="${escapeXml(safeModeName)}" Geometry="${escapeXml(modeRootGeom)}">`);
     lines.push('        <DMXChannels>');
 
-    // 共通チャンネル / 通常チャンネルを出力
+    // 共通チャンネル / 通常チャンネルを DMX オフセット昇順で出力
     const modeResolved = resolvedGeomByMode.get(mode);
     const masterMap = modeMasterByMode.get(mode);
-    for (const ch of mode.channels || []) {
+    const sortedCommonChannels = [...(mode.channels || [])].sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
+    for (const ch of sortedCommonChannels) {
       const targetGeom = modeResolved?.get(ch) || resolveGeomName(ch.geometryRole, mode, ch);
       emitDmxChannelXml(lines, ch, targetGeom, ch.offset, wheelMap, emitterMap, {
         dmxBreak: '1',

@@ -230,8 +230,9 @@ export const FUNCTION_PALETTE = [
     resolution: 1,
     defaultVal: 0,
     highlightVal: 0,
-    physicalFrom: 0,
+    physicalFrom: 1,
     physicalTo: 20,
+    isStrobe: true,
   },
   {
     id: 'color_wheel',

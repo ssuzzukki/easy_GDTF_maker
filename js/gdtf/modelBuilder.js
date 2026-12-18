@@ -273,9 +273,9 @@ function addWashLensRow(group, sx, sy, bottomY, lensCount, lensMat) {
  * 吊り下げ向き：取付面 Y=0、筐体は -Y 側へ伸び、正面（フロント）は +Z 側
  */
 export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
-  const sx = Math.max(0.005, targetSizeM.x);
-  const sy = Math.max(0.005, targetSizeM.y); // GDTF Y (奥行) -> Three.js Z
-  const sz = Math.max(0.005, targetSizeM.z); // GDTF Z (高さ) -> Three.js Y
+  const sx = Math.max(0.001, targetSizeM.x);
+  const sy = Math.max(0.001, targetSizeM.y); // GDTF Y (奥行) -> Three.js Z
+  const sz = Math.max(0.001, targetSizeM.z); // GDTF Z (高さ) -> Three.js Y
 
   const bodyMat = new THREE.MeshStandardMaterial({
     color: 0x22262d,
@@ -893,6 +893,22 @@ export function disposeObject3D(object3d) {
       }
     }
   });
+}
+
+/**
+ * Three.js Object3D のワールドバウンディングボックス実寸を GDTF 座標軸 [m] (x=Length, y=Width, z=Height) で計測する
+ */
+export function measureObject3DSizeM(object3d) {
+  object3d.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(object3d);
+  if (box.isEmpty()) return null;
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  return {
+    x: size.x, // GDTF Length (X)
+    y: size.z, // GDTF Width (Three.js Z -> GDTF Y)
+    z: size.y, // GDTF Height (Three.js Y -> GDTF Z)
+  };
 }
 
 /**

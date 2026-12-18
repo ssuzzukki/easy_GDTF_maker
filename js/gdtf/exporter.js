@@ -16,6 +16,7 @@ import {
   isCustomProject,
   isPixelProject,
   isWashBarProject,
+  measureObject3DSizeM,
   resolveCustomNodes,
 } from './modelBuilder.js';
 import { dataUrlToUint8Array, ensurePngDataUrl, generateNumberedGoboDataUrl } from './goboGenerator.js';
@@ -36,92 +37,71 @@ export async function buildGdtfPackage(project) {
 
   const zip = new window.JSZip();
   const layout = computeFixtureLayout(project);
-  const { xml, wheelImages } = buildGdtfDescriptionXml(project);
 
-  // 1. description.xml をルートに格納
-  zip.file('description.xml', xml);
-
-  // 2. 3Dモデル (.glb) を生成して models/gltf/ に格納
+  // 1. 3Dモデル (.glb) を先に生成し、実際のバウンディングボックス実寸を計測する
   let totalVertexCount = 0;
   const modelsFolder = zip.folder('models').folder('gltf');
+  const modelSizeOverrides = new Map();
   const isCustom = isCustomProject(project);
   const isPixel = !isCustom && isPixelProject(project);
   const isDirectBeamPixel = isPixel && project.pixelConfig?.outputMode === 'direct_beams';
   const isWashBar = !isCustom && isWashBarProject(project);
   const lensCount = getEffectivePixelCount(project);
 
+  const exportPartGlb = async (modelKey, fileName, partConfig, sizeM, partOptions = {}) => {
+    const obj = await buildPartObject3D(partConfig, sizeM, partOptions);
+    try {
+      totalVertexCount += countVertices(obj);
+      const measured = measureObject3DSizeM(obj);
+      if (measured) {
+        modelSizeOverrides.set(modelKey, measured);
+      }
+      const glbBytes = await exportObject3DToGlb(obj);
+      modelsFolder.file(fileName, glbBytes);
+    } finally {
+      disposeObject3D(obj);
+    }
+  };
+
   if (isCustom) {
     const customTree = resolveCustomNodes(project);
     for (const node of customTree.resolvedList) {
       if (!node.hasModel) continue;
-      const obj = await buildPartObject3D(node.raw?.part, node.sizeM);
-      try {
-        totalVertexCount += countVertices(obj);
-        const glbBytes = await exportObject3DToGlb(obj);
-        modelsFolder.file(`${node.modelFile}.glb`, glbBytes);
-      } finally {
-        disposeObject3D(obj);
-      }
+      await exportPartGlb(node.id, `${node.modelFile}.glb`, node.raw?.part, node.sizeM);
     }
   } else if (layout.isMoving) {
-    const partDefs = [
-      { key: 'base', fileName: 'base.glb', config: project.models?.parts?.base, sizeM: layout.parts.base.sizeM },
-      { key: 'yoke', fileName: 'yoke.glb', config: project.models?.parts?.yoke, sizeM: layout.parts.yoke.sizeM },
-      { key: 'head', fileName: 'head.glb', config: project.models?.parts?.head, sizeM: layout.parts.head.sizeM },
-    ];
-    for (const part of partDefs) {
-      const obj = await buildPartObject3D(part.config, part.sizeM);
-      try {
-        totalVertexCount += countVertices(obj);
-        const glbBytes = await exportObject3DToGlb(obj);
-        modelsFolder.file(part.fileName, glbBytes);
-      } finally {
-        disposeObject3D(obj);
-      }
-    }
+    await exportPartGlb('base', 'base.glb', project.models?.parts?.base, layout.parts.base.sizeM);
+    await exportPartGlb('yoke', 'yoke.glb', project.models?.parts?.yoke, layout.parts.yoke.sizeM);
+    await exportPartGlb('head', 'head.glb', project.models?.parts?.head, layout.parts.head.sizeM);
   } else if (layout.hasTilt) {
-    const partDefs = [
-      { key: 'base', fileName: 'base.glb', config: project.models?.parts?.base, sizeM: layout.parts.base.sizeM },
-      { key: 'head', fileName: 'head.glb', config: project.models?.parts?.head, sizeM: layout.parts.head.sizeM },
-    ];
-    for (const part of partDefs) {
-      const obj = await buildPartObject3D(part.config, part.sizeM, { omitLenses: isPixel, lensCount });
-      try {
-        totalVertexCount += countVertices(obj);
-        const glbBytes = await exportObject3DToGlb(obj);
-        modelsFolder.file(part.fileName, glbBytes);
-      } finally {
-        disposeObject3D(obj);
-      }
-    }
-  } else {
-    const bodyObj = await buildPartObject3D(project.models?.parts?.body, layout.parts.body.sizeM, {
+    await exportPartGlb('base', 'base.glb', project.models?.parts?.base, layout.parts.base.sizeM, {
       omitLenses: isPixel,
       lensCount,
     });
-    try {
-      totalVertexCount += countVertices(bodyObj);
-      const bodyBytes = await exportObject3DToGlb(bodyObj);
-      modelsFolder.file('body.glb', bodyBytes);
-    } finally {
-      disposeObject3D(bodyObj);
-    }
+    await exportPartGlb('head', 'head.glb', project.models?.parts?.head, layout.parts.head.sizeM, {
+      omitLenses: isPixel,
+      lensCount,
+    });
+  } else {
+    await exportPartGlb('body', 'body.glb', project.models?.parts?.body, layout.parts.body.sizeM, {
+      omitLenses: isPixel,
+      lensCount,
+    });
   }
 
   if (isPixel && !isDirectBeamPixel) {
     const pxLayout = computePixelModelSizeM(project, layout);
-    const pixelObj = await buildPartObject3D(
+    await exportPartGlb(
+      'pixel',
+      'pixel.glb',
       { source: 'template', templateShape: isWashBar ? 'wash_pixel' : 'box' },
       { x: pxLayout.x, y: pxLayout.y, z: pxLayout.z },
     );
-    try {
-      totalVertexCount += countVertices(pixelObj);
-      const pixelBytes = await exportObject3DToGlb(pixelObj);
-      modelsFolder.file('pixel.glb', pixelBytes);
-    } finally {
-      disposeObject3D(pixelObj);
-    }
   }
+
+  // 2. GLB 実寸反映済みで description.xml を生成しルートに格納
+  const { xml, wheelImages } = buildGdtfDescriptionXml(project, { modelSizeOverrides });
+  zip.file('description.xml', xml);
 
   // 3. ゴボ画像（アップロード画像 または 自動生成番号入りPNG）を wheels/ に格納（Annex E 準拠で必ず PNG 化）
   if (wheelImages.length > 0) {
