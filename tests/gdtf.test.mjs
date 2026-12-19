@@ -1360,6 +1360,23 @@ test('Console/Visualizer compatibility: ActivationGroup expansion, Dimmer defaul
   const { xml: orphanXml } = buildGdtfDescriptionXml(orphan);
   assert.ok(!orphanXml.includes('MainAttribute="Gobo1"'), 'MainAttribute must not dangle when Gobo1 is absent');
 
+  // Effects1Pos + Effects1PosRotate で MainAttribute="Effects1Pos" が出力されること
+  const fxProj = createDefaultProject('static_par');
+  const fxRotCh = createSimpleChannel(5, 'Effects1Pos', 'beam', 1, 0, 0, 0, 360);
+  fxRotCh.functions[0].dmxTo = 127;
+  fxRotCh.functions.push({
+    ...fxRotCh.functions[0],
+    id: 'cf_fx_rot',
+    name: 'Effects1PosRotate',
+    attribute: 'Effects1PosRotate',
+    dmxFrom: 128,
+    dmxTo: 255,
+    defaultVal: 192,
+  });
+  fxProj.dmxModes[0].channels.push(fxRotCh);
+  const { xml: fxXml } = buildGdtfDescriptionXml(fxProj);
+  assert.match(fxXml, /<Attribute Name="Effects1PosRotate"[^>]*MainAttribute="Effects1Pos"/);
+
   // 2. led_tape_pixel の Dimmer 既定値が 0/1 であること
   const tape = createDefaultProject('led_tape_pixel');
   const { xml: tapeXml } = buildGdtfDescriptionXml(tape);

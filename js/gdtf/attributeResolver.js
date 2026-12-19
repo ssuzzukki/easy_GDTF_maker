@@ -69,7 +69,7 @@ export function getAttributeList() {
  */
 const MAIN_ATTRIBUTE_RULES = [
   [/^Shutter(\d+)Strobe.*$/, 'Shutter$1'],
-  [/^(Gobo|AnimationWheel|Prism)(\d+)Pos(?:Rotate|Shake)$/, '$1$2Pos'],
+  [/^(Gobo|AnimationWheel|Prism|Effects)(\d+)Pos(?:Rotate|Shake)$/, '$1$2Pos'],
   [/^(Gobo|AnimationWheel|Color|Prism)(\d+)(?:Select|Wheel).*$/, '$1$2'],
   [/^Iris(?:Pulse|Strobe).*$/, 'Iris'],
   [/^Focus(\d+)(?:Adjust|Distance)$/, 'Focus$1'],
