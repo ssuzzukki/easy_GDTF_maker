@@ -107,6 +107,8 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
       actions.rerenderCurrentStep();
     } catch (err) {
       actions.showToast(err.message);
+    } finally {
+      e.target.value = '';
     }
   });
 

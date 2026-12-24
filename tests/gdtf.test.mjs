@@ -76,7 +76,7 @@ const { buildGdtfPackage } = await import(pathToFileURL(path.join(repoDir, 'js/g
 const { cieXyYToHex, getStandardEmitterForAttribute, hexToCieXyY, parseHexRgb } = await import(
   pathToFileURL(path.join(repoDir, 'js/gdtf/color.js')).href
 );
-const { inspectGdtfPackage, parseGdtfDescriptionXml, parseXmlDocument } = await import(
+const { inspectGdtfPackage, parseGdtfDescriptionXml, parseGlbMetadata, parseXmlDocument } = await import(
   pathToFileURL(path.join(repoDir, 'js/gdtf/importer.js')).href
 );
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
@@ -1452,4 +1452,81 @@ test('Console/Visualizer compatibility: ActivationGroup expansion, Dimmer defaul
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
   }
+});
+
+
+test('audit improvements: corrupt GLB JSON, XML parser guards, validator checks, ChannelSet dedup, and parseHexRgb', () => {
+  // 1. parseGlbMetadata catches corrupted JSON chunk instead of throwing
+  const badJson = new TextEncoder().encode('{not-valid-json');
+  const glbLen = 12 + 8 + badJson.length;
+  const badGlb = new Uint8Array(glbLen);
+  const view = new DataView(badGlb.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, glbLen, true);
+  view.setUint32(12, badJson.length, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  badGlb.set(badJson, 20);
+  const glbRes = parseGlbMetadata(badGlb);
+  assert.equal(glbRes.validGlb, false);
+  assert.ok(glbRes.error.includes('破損'));
+
+  // 2. parseXmlDocument rejects unclosed tags, mismatched closing tags, and survives out-of-range entities
+  assert.throws(() => parseXmlDocument('<GDTF><FixtureType></GDTF>'), /一致しません/);
+  assert.throws(() => parseXmlDocument('<GDTF><FixtureType>'), /閉じられていません/);
+  const entDoc = parseXmlDocument('<GDTF Name="&#x9999999;&#65;" />');
+  assert.equal(entDoc.attrs.Name, '&#x9999999;A');
+
+  // 3. validator checks integer offset, ChannelSet duplicates, NoFeature ModeMaster, circular ModeMaster
+  const p = createDefaultProject('static_par');
+  const ch1 = createSimpleChannel(1, 'Dimmer', 'beam', 1, 0, 255, 0, 1);
+  const ch2 = createSimpleChannel(2, 'ColorAdd_R', 'beam', 1, 0, 255, 0, 1);
+  const chNoFeat = createSimpleChannel(3, 'NoFeature', 'root', 1, 0, 0, 0, 1);
+  ch1.functions[0].modeMasterChannelId = ch2.id;
+  ch2.functions[0].modeMasterChannelId = ch1.id;
+  ch2.functions[0].channelSets = [
+    { name: 'Dup', dmxFrom: 0 },
+    { name: 'Dup', dmxFrom: 0 },
+  ];
+  const chFrac = createSimpleChannel(4.5, 'ColorAdd_G', 'beam', 1, 0, 255, 0, 1);
+  chFrac.functions[0].modeMasterChannelId = chNoFeat.id;
+  p.dmxModes[0].channels = [ch1, ch2, chNoFeat, chFrac];
+
+  const vRes = validateProject(p, 100);
+  assert.equal(vRes.isValid, false);
+  assert.ok(vRes.errors.some((e) => e.includes('整数範囲外')));
+  assert.ok(vRes.errors.some((e) => e.includes('循環参照')));
+  assert.ok(vRes.warnings.some((w) => w.includes('NoFeature')));
+  assert.ok(vRes.warnings.some((w) => w.includes('DMX 開始値 0')));
+
+  // 4. ChannelSet names deduplicated in XML output
+  const pDedup = createDefaultProject('static_par');
+  pDedup.dmxModes[0].channels = [
+    {
+      ...createSimpleChannel(1, 'Control1', 'beam', 1, 0, 255, 0, 1),
+      functions: [
+        {
+          id: 'f1',
+          name: 'Control1',
+          attribute: 'Control1',
+          dmxFrom: 0,
+          dmxTo: 255,
+          defaultVal: 0,
+          physicalFrom: 0,
+          physicalTo: 1,
+          channelSets: [
+            { name: 'Mode', dmxFrom: 0 },
+            { name: 'Mode', dmxFrom: 128 },
+          ],
+        },
+      ],
+    },
+  ];
+  const { xml: dedupXml } = buildGdtfDescriptionXml(pDedup);
+  assert.ok(dedupXml.includes('Name="Mode"'));
+  assert.ok(dedupXml.includes('Name="Mode_2"'));
+
+  // 5. parseHexRgb rejects malformed short hex strings instead of zero-padding
+  assert.deepEqual(parseHexRgb('#12'), { r: 255, g: 255, b: 255 });
+  assert.deepEqual(parseHexRgb('#f0a'), { r: 255, g: 0, b: 170 });
 });

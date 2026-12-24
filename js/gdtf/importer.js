@@ -21,11 +21,11 @@ function decodeXmlEntities(text) {
     if (XML_NAMED_ENTITIES[code]) return XML_NAMED_ENTITIES[code];
     if (code.startsWith('#x')) {
       const cp = Number.parseInt(code.slice(2), 16);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : full;
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
     }
     if (code.startsWith('#')) {
       const cp = Number.parseInt(code.slice(1), 10);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : full;
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
     }
     return full;
   });
@@ -132,14 +132,14 @@ export function parseXmlDocument(xmlText) {
     // 閉じタグ </Tag>
     if (inside.startsWith('/')) {
       const closeTag = inside.slice(1).trim();
-      let popIdx = stack.length - 1;
-      while (popIdx >= 0 && stack[popIdx].tag !== closeTag) {
-        popIdx -= 1;
-      }
-      if (popIdx < 0) {
+      const top = stack[stack.length - 1];
+      if (!top) {
         throw new Error(`閉じタグ </${closeTag}> に対応する開始タグがありません`);
       }
-      stack.length = popIdx;
+      if (top.tag !== closeTag) {
+        throw new Error(`閉じタグ </${closeTag}> が開始タグ <${top.tag}> と一致しません`);
+      }
+      stack.pop();
       continue;
     }
 
@@ -166,6 +166,9 @@ export function parseXmlDocument(xmlText) {
     }
   }
 
+  if (stack.length > 0) {
+    throw new Error(`開始タグ <${stack[stack.length - 1].tag}> が閉じられていません`);
+  }
   if (!root) {
     throw new Error('有効な XML ルート要素が見つかりません');
   }
@@ -679,7 +682,11 @@ export function parseGlbMetadata(bytes) {
     if (chunkEnd > bytes.byteLength) break;
     if (chunkType === 0x4e4f534a) {
       const jsonText = new TextDecoder('utf-8').decode(bytes.subarray(chunkStart, chunkEnd));
-      gltfJson = JSON.parse(jsonText);
+      try {
+        gltfJson = JSON.parse(jsonText);
+      } catch {
+        return { validGlb: false, error: 'GLB 内の JSON チャンクが破損しています' };
+      }
       break;
     }
     offset = chunkEnd;
@@ -906,15 +913,9 @@ export function runImportedGdtfChecks(parsed, options = {}) {
       errors.push(`DMXMode "${mode.name}" が存在しない先頭 Geometry "${mode.geometry}" を参照しています`);
     }
 
-    const modeChannelSet = new Set();
     for (const ch of mode.channels) {
-      if (ch.geometry) {
-        if (!parsed.geometryByName.has(ch.geometry)) {
-          errors.push(`モード "${mode.name}" のチャンネル (${ch.offsetRaw || '?'}) が存在しない Geometry "${ch.geometry}" を参照しています`);
-        }
-        const firstAttr = ch.logicalChannels[0]?.attribute || ch.functions[0]?.attribute || '';
-        const key = `${ch.geometry}::${firstAttr}`;
-        modeChannelSet.add(key);
+      if (ch.geometry && !parsed.geometryByName.has(ch.geometry)) {
+        errors.push(`モード "${mode.name}" のチャンネル (${ch.offsetRaw || '?'}) が存在しない Geometry "${ch.geometry}" を参照しています`);
       }
 
       for (const fn of ch.functions) {
@@ -994,10 +995,17 @@ export async function inspectGdtfPackage(archiveBytes, options = {}) {
   const xmlText = await xmlEntry.async('string');
   const parsed = parseGdtfDescriptionXml(xmlText);
 
-  // 実バイトサイズ取得とアセット解決
+  // 実バイトサイズ取得とアセット解決（巨大エントリの無制限展開を防止）
+  const MAX_INSPECT_ENTRY_BYTES = 50 * 1024 * 1024;
   for (const item of archiveFiles) {
+    if (item.uncompressedSize != null && item.uncompressedSize > MAX_INSPECT_ENTRY_BYTES) {
+      throw new Error(`アーカイブ内のファイルが大きすぎます (上限 50MB): ${item.path}`);
+    }
     if (item.uncompressedSize == null) {
       const bytes = await zipEntriesMap.get(item.path).async('uint8array');
+      if (bytes.byteLength > MAX_INSPECT_ENTRY_BYTES) {
+        throw new Error(`アーカイブ内のファイルが大きすぎます (上限 50MB): ${item.path}`);
+      }
       item.uncompressedSize = bytes.byteLength;
     }
   }
@@ -1084,7 +1092,9 @@ export async function inspectGdtfPackage(archiveBytes, options = {}) {
       `models/${base}`,
     ]);
     if (!entry) {
-      missingModelFiles.push(`models/gltf/${base}.glb`);
+      missingModelFiles.push(
+        /\.(glb|gltf|3ds|svg)$/i.test(base) ? `models/gltf/${base}` : `models/gltf/${base}.glb`,
+      );
       continue;
     }
     const ext = entry.name.toLowerCase().split('.').pop() || '';

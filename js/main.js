@@ -60,6 +60,9 @@ const actions = {
     renderCurrentStep();
   },
   switchTemplate(tplId) {
+    if (!window.confirm('テンプレートを切り替えると、現在の 3D パーツ・DMX 設定が初期化されます。続けますか？')) {
+      return;
+    }
     const keepMeta = { ...project.meta };
     project = createDefaultProject(tplId);
     project.meta.manufacturer = keepMeta.manufacturer;
@@ -126,6 +129,10 @@ function bindHeaderControls() {
   document.getElementById('samplePresetSelect')?.addEventListener('change', (e) => {
     const val = e.target.value;
     if (!val) return;
+    if (!window.confirm('サンプルプリセットを読み込むと、現在の編集内容が上書きされます。続けますか？')) {
+      e.target.value = '';
+      return;
+    }
     project = createSamplePreset(val);
     e.target.value = '';
     resetStep3UiState();
@@ -171,6 +178,9 @@ function bindHeaderControls() {
   });
 
   document.getElementById('btnResetProject')?.addEventListener('click', () => {
+    if (!window.confirm('プロジェクトを初期化します。未保存の編集内容は失われます。よろしいですか？')) {
+      return;
+    }
     project = createDefaultProject('static_par');
     currentStep = 1;
     resetStep3UiState();
@@ -210,6 +220,7 @@ function bindPreviewControls() {
   beamColorEl?.addEventListener('input', () => {
     project.previewTest.beamColor = beamColorEl.value;
     preview3d?.applyTestTransforms(project.previewTest);
+    scheduleDraftSave();
   });
 
   panEl?.addEventListener('input', () => {
@@ -217,6 +228,7 @@ function bindPreviewControls() {
     project.previewTest.panDeg = deg;
     if (panValEl) panValEl.textContent = `${deg}°`;
     preview3d?.applyTestTransforms(project.previewTest);
+    scheduleDraftSave();
   });
 
   tiltEl?.addEventListener('input', () => {
@@ -224,6 +236,7 @@ function bindPreviewControls() {
     project.previewTest.tiltDeg = deg;
     if (tiltValEl) tiltValEl.textContent = `${deg}°`;
     preview3d?.applyTestTransforms(project.previewTest);
+    scheduleDraftSave();
   });
 
   document.querySelectorAll('[data-view-preset]').forEach((btn) => {

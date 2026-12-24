@@ -839,16 +839,25 @@ function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
     .sort((a, b) => a.dmxFrom - b.dmxFrom);
 
   const result = [];
+  const usedCsNames = new Set();
+  const pushUniqueCs = (cs) => {
+    if (!cs.name) {
+      result.push(cs);
+      return;
+    }
+    const uniqueName = makeUniqueNameForResource(cs.name, usedCsNames);
+    result.push({ ...cs, name: uniqueName });
+  };
   if (sorted[0].dmxFrom > startDmx) {
     result.push({ name: '', dmxFrom: startDmx, physicalFrom: null, physicalTo: null, wheelSlotIndex: null });
   }
   for (const cs of sorted) {
     const prev = result[result.length - 1];
     if (prev && prev.dmxFrom === cs.dmxFrom) {
-      result[result.length - 1] = cs;
-    } else {
-      result.push(cs);
+      if (prev.name) usedCsNames.delete(prev.name);
+      result.pop();
     }
+    pushUniqueCs(cs);
   }
   return result;
 }
