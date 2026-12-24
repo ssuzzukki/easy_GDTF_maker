@@ -822,6 +822,8 @@ function bindWheelEvents(container, project, actions) {
         actions.rerenderCurrentStep();
       } catch (err) {
         actions.showToast(err.message);
+      } finally {
+        input.value = '';
       }
     });
   });

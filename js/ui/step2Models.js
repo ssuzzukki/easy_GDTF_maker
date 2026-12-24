@@ -283,6 +283,8 @@ export function renderStep2(container, project, actions) {
         actions.rerenderCurrentStep();
       } catch (err) {
         actions.showToast(`GLB 読み込みエラー: ${err.message}`);
+      } finally {
+        input.value = '';
       }
     });
   });
@@ -368,17 +370,6 @@ export function renderStep2(container, project, actions) {
           actions.onSoftChange();
         }
       }
-    });
-  });
-
-  container.querySelectorAll('[data-cn-laser-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const n = findNode(btn.getAttribute('data-cn-laser-preset'));
-      if (!n) return;
-      Object.assign(n.beam, { beamType: 'Spot', beamAngle: 1.5, fieldAngle: 3, beamRadius: 8 });
-      actions.onGeometryOrDataChange();
-      actions.rerenderCurrentStep();
-      actions.showToast(`${n.name} にレーザー向け狭角ビームを設定しました`);
     });
   });
 
@@ -715,6 +706,8 @@ function renderCustomStep2(container, project, actions) {
         actions.rerenderCurrentStep();
       } catch (err) {
         actions.showToast(`GLB 読み込みエラー: ${err.message}`);
+      } finally {
+        input.value = '';
       }
     });
   });

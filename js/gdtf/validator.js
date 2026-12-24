@@ -149,10 +149,11 @@ export function validateProject(project, totalVertexCount = 0) {
     const warnedMissingModelAxisIds = new Set();
 
     for (const ch of mode.channels || []) {
-      const start = Number(ch.offset) || 0;
+      const rawOffset = Number(ch.offset);
+      const start = Number.isFinite(rawOffset) ? rawOffset : 0;
       const bytes = ch.resolution === 2 ? 2 : 1;
-      if (start < 1 || start + bytes - 1 > 512) {
-        errors.push(`モード「${mode.name}」の CH${start} は 1〜512 の範囲外です。`);
+      if (!Number.isInteger(start) || start < 1 || start + bytes - 1 > 512) {
+        errors.push(`モード「${mode.name}」の CH${ch.offset} は 1〜512 の整数範囲外です。`);
       }
       for (let b = 0; b < bytes; b += 1) {
         const addr = start + b;
@@ -251,6 +252,11 @@ export function validateProject(project, totalVertexCount = 0) {
               `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の Default (${fn.defaultVal}) が機能範囲 (${rangeStart}〜${rangeEnd}) の外です。`,
             );
           }
+          if (!Number.isFinite(Number(fn.physicalFrom ?? 0)) || !Number.isFinite(Number(fn.physicalTo ?? 1))) {
+            errors.push(
+              `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の物理値 (PhysicalFrom / PhysicalTo) が不正です。`,
+            );
+          }
           const linkedWheel = fn.wheelId ? wheelMap.get(fn.wheelId) : null;
           if (fn.wheelId && !linkedWheel) {
             errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
@@ -267,6 +273,13 @@ export function validateProject(project, totalVertexCount = 0) {
               errors.push(`モード「${mode.name}」CH${start} の連動元 (ModeMaster) に指定されたチャンネルが見つかりません。`);
             } else {
               const masterCh = channelById.get(fn.modeMasterChannelId);
+              const masterPrimaryAttr = [...(masterCh.functions || [])]
+                .sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0))[0]?.attribute;
+              if (masterPrimaryAttr === 'NoFeature') {
+                warnings.push(
+                  `モード「${mode.name}」CH${start} の連動元 (ModeMaster) に未使用チャンネル (NoFeature: CH${masterCh.offset}) が指定されています。`,
+                );
+              }
               const masterMax = masterCh.resolution === 2 ? 65535 : 255;
               const mFrom = Number(fn.modeFrom ?? 0);
               const mTo = Number(fn.modeTo ?? masterMax);
@@ -277,7 +290,35 @@ export function validateProject(project, totalVertexCount = 0) {
               }
             }
           }
+          const seenCsDmxFrom = new Set();
+          const seenCsNames = new Set();
           for (const cs of fn.channelSets || []) {
+            const clampedCsFrom = Math.max(rangeStart, Math.min(rangeEnd, Math.round(cs.dmxFrom ?? rangeStart)));
+            if (seenCsDmxFrom.has(clampedCsFrom)) {
+              warnings.push(
+                `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」内で DMX 開始値 ${clampedCsFrom} の ChannelSet が重複しています（書き出し時は後続の項目で上書きされます）。`,
+              );
+            } else {
+              seenCsDmxFrom.add(clampedCsFrom);
+            }
+            const safeCsName = sanitizeGdtfName(cs.name, '');
+            if (safeCsName) {
+              if (seenCsNames.has(safeCsName)) {
+                warnings.push(
+                  `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」内で ChannelSet 名「${safeCsName}」が重複しています（書き出し時に連番を付与します）。`,
+                );
+              } else {
+                seenCsNames.add(safeCsName);
+              }
+            }
+            if (
+              (cs.physicalFrom != null && cs.physicalFrom !== '' && !Number.isFinite(Number(cs.physicalFrom))) ||
+              (cs.physicalTo != null && cs.physicalTo !== '' && !Number.isFinite(Number(cs.physicalTo)))
+            ) {
+              errors.push(
+                `モード「${mode.name}」CH${start} の ChannelSet「${cs.name || ''}」の物理値が不正です。`,
+              );
+            }
             if (cs.wheelSlotIndex != null) {
               const slotIdx = Number(cs.wheelSlotIndex);
               if (!linkedWheel) {
@@ -313,6 +354,40 @@ export function validateProject(project, totalVertexCount = 0) {
           }
         }
       }
+    }
+
+    // ModeMaster の循環参照チェック（CH1 -> CH2 -> CH1）
+    const masterGraph = new Map();
+    for (const ch of mode.channels || []) {
+      const deps = new Set();
+      for (const fn of ch.functions || []) {
+        if (fn.modeMasterChannelId && channelById.has(fn.modeMasterChannelId)) {
+          deps.add(fn.modeMasterChannelId);
+        }
+      }
+      if (deps.size > 0) masterGraph.set(ch.id, deps);
+    }
+    const visitState = new Map(); // 0=unvisited, 1=visiting, 2=done
+    let hasModeMasterCycle = false;
+    const dfsCycle = (id) => {
+      if (hasModeMasterCycle) return;
+      const st = visitState.get(id) || 0;
+      if (st === 1) {
+        hasModeMasterCycle = true;
+        return;
+      }
+      if (st === 2) return;
+      visitState.set(id, 1);
+      for (const next of masterGraph.get(id) || []) {
+        dfsCycle(next);
+      }
+      visitState.set(id, 2);
+    };
+    for (const chId of masterGraph.keys()) {
+      dfsCycle(chId);
+    }
+    if (hasModeMasterCycle) {
+      errors.push(`モード「${mode.name}」の連動条件 (ModeMaster) が循環参照になっています。`);
     }
 
     for (const entry of customAxisPanTilt.values()) {

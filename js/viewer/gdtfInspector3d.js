@@ -8,9 +8,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { disposeObject3D } from '../gdtf/modelBuilder.js';
-
-const GDTF_TO_THREE_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
-const THREE_TO_GDTF_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+import { buildRectFrustumGeometry, GDTF_TO_THREE_M, THREE_TO_GDTF_M } from './preview3d.js';
 
 function gdtfElementsToThreeMatrix(elements) {
   const mGdtf = new THREE.Matrix4().set(...elements);
@@ -74,25 +72,7 @@ function buildBeamVisual(node, beamColor, beamMats) {
     const endH = endW / rectRatio;
     const startW = Math.min(radius * 2, endW * 0.25);
     const startH = startW / rectRatio;
-    const hw0 = startW / 2;
-    const hh0 = startH / 2;
-    const hw1 = endW / 2;
-    const hh1 = endH / 2;
-    const y0 = 0;
-    const y1 = -lengthM;
-    const verts = new Float32Array([
-      -hw0, y0, hh0, hw0, y0, hh0, hw1, y1, hh1,
-      -hw0, y0, hh0, hw1, y1, hh1, -hw1, y1, hh1,
-      hw0, y0, hh0, hw0, y0, -hh0, hw1, y1, -hh1,
-      hw0, y0, hh0, hw1, y1, -hh1, hw1, y1, hh1,
-      hw0, y0, -hh0, -hw0, y0, -hh0, -hw1, y1, -hh1,
-      hw0, y0, -hh0, -hw1, y1, -hh1, hw1, y1, -hh1,
-      -hw0, y0, -hh0, -hw0, y0, hh0, -hw1, y1, hh1,
-      -hw0, y0, -hh0, -hw1, y1, hh1, -hw1, y1, -hh1,
-    ]);
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-    geom.computeVertexNormals();
+    const geom = buildRectFrustumGeometry(startW, startH, endW, endH, lengthM);
     const frustum = new THREE.Mesh(geom, beamMat);
     frustum.userData.isBeamHelper = true;
     group.add(frustum);
@@ -147,8 +127,10 @@ export class GdtfInspectorPreview3D {
     backLight.position.set(-2, -1, -2);
     this.scene.add(backLight);
 
-    this.scene.add(new THREE.GridHelper(2, 20, 0x4b5362, 0x5c6574));
-    this.scene.add(new THREE.AxesHelper(0.18));
+    this.gridHelper = new THREE.GridHelper(2, 20, 0x4b5362, 0x5c6574);
+    this.scene.add(this.gridHelper);
+    this.axesHelper = new THREE.AxesHelper(0.18);
+    this.scene.add(this.axesHelper);
 
     this.fixtureGroup = new THREE.Group();
     this.scene.add(this.fixtureGroup);
@@ -387,7 +369,10 @@ export class GdtfInspectorPreview3D {
     this.buildToken += 1;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.controls?.dispose();
     disposeObject3D(this.fixtureGroup);
+    if (this.gridHelper) disposeObject3D(this.gridHelper);
+    if (this.axesHelper) disposeObject3D(this.axesHelper);
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.containerEl) {
       this.containerEl.removeChild(this.renderer.domElement);

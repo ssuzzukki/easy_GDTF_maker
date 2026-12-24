@@ -1304,7 +1304,9 @@ export function loadDraftFromStorage() {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && parsed.meta && parsed.dmxModes ? migrateProjectData(parsed) : null;
+    return parsed && typeof parsed === 'object' && parsed.meta && Array.isArray(parsed.dmxModes)
+      ? migrateProjectData(parsed)
+      : null;
   } catch {
     return null;
   }

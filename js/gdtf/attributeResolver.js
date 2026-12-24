@@ -6,7 +6,23 @@
 import { sanitizeGdtfName } from './sanitize.js';
 
 let cachedAttributes = [];
+let compiledWildcardAttributes = [];
 let dictionaryLoadError = '';
+
+function rebuildWildcardCache(attributes) {
+  compiledWildcardAttributes = [];
+  for (const item of attributes) {
+    if (!item?.name || (!item.name.includes('(n)') && !item.name.includes('(m)'))) continue;
+    const patternStr =
+      '^' +
+      item.name
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\\\(n\\\)/g, '(\\d+)')
+        .replace(/\\\(m\\\)/g, '(\\d+)') +
+      '$';
+    compiledWildcardAttributes.push({ item, regex: new RegExp(patternStr) });
+  }
+}
 
 /**
  * JSON ファイルから属性辞書を読み込む（テスト環境等では setAttributeDictionary で直接注入可能）
@@ -27,6 +43,7 @@ export async function loadAttributeDictionary(url = './data/gdtf-attributes.json
       throw new Error('属性辞書データが空です');
     }
     cachedAttributes = list;
+    rebuildWildcardCache(cachedAttributes);
     dictionaryLoadError = '';
     return cachedAttributes;
   } catch (err) {
@@ -40,6 +57,7 @@ export async function loadAttributeDictionary(url = './data/gdtf-attributes.json
  */
 export function setAttributeDictionary(attributes) {
   cachedAttributes = Array.isArray(attributes) ? attributes : [];
+  rebuildWildcardCache(cachedAttributes);
   dictionaryLoadError = cachedAttributes.length > 0 ? '' : '属性辞書が空に設定されています';
 }
 
@@ -111,17 +129,9 @@ export function resolveAttributeMeta(attributeName) {
     };
   }
 
-  // 2. (n) や (m) を含む辞書定義とマッチング（例: "Gobo1WheelSpin" <-> "Gobo(n)WheelSpin"）
-  for (const item of cachedAttributes) {
-    if (!item.name.includes('(n)') && !item.name.includes('(m)')) continue;
-    const patternStr =
-      '^' +
-      item.name
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/\\\(n\\\)/g, '(\\d+)')
-        .replace(/\\\(m\\\)/g, '(\\d+)') +
-      '$';
-    const match = new RegExp(patternStr).exec(target);
+  // 2. (n) や (m) を含む辞書定義とマッチング（事前コンパイル済み正規表現を使用）
+  for (const { item, regex } of compiledWildcardAttributes) {
+    const match = regex.exec(target);
     if (match) {
       const n = match[1] || '1';
       const m = match[2] || '1';

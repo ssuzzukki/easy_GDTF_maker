@@ -46,15 +46,18 @@ export function hexToCieXyY(hex) {
  */
 export function parseHexRgb(hex) {
   const clean = String(hex ?? '#ffffff').trim().replace(/^#/, '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean.padEnd(6, '0').slice(0, 6);
+  let full = '';
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    full = clean
+      .split('')
+      .map((c) => c + c)
+      .join('');
+  } else if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    full = clean;
+  } else {
+    return { r: 255, g: 255, b: 255 };
+  }
   const n = Number.parseInt(full, 16);
-  if (Number.isNaN(n)) return { r: 255, g: 255, b: 255 };
   return {
     r: (n >> 16) & 255,
     g: (n >> 8) & 255,

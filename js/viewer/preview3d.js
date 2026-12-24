@@ -73,10 +73,10 @@ export class FixturePreview3D {
     this.scene.add(backLight);
 
     // 天井グリッド（Y=0 取付面）＋ 軸ヘルパー
-    const grid = new THREE.GridHelper(2, 20, 0x4b5362, 0x5c6574);
-    this.scene.add(grid);
-    const axes = new THREE.AxesHelper(0.2);
-    this.scene.add(axes);
+    this.gridHelper = new THREE.GridHelper(2, 20, 0x4b5362, 0x5c6574);
+    this.scene.add(this.gridHelper);
+    this.axesHelper = new THREE.AxesHelper(0.2);
+    this.scene.add(this.axesHelper);
 
     this.fixtureGroup = new THREE.Group();
     this.scene.add(this.fixtureGroup);
@@ -328,11 +328,12 @@ export class FixturePreview3D {
           if (coneGeom && coneMat) {
             const coneMesh = new THREE.Mesh(coneGeom, coneMat);
             coneMesh.position.set(pxX, layout.beamGdtfPos.z - coneLen / 2, 0);
+            coneMesh.userData.isBeamHelper = true;
             beamTargetParent.add(coneMesh);
           }
         }
       }
-      if (isPixel) {
+      if (isPixel && project.pixelConfig?.outputMode !== 'direct_beams') {
         const pxLayout = computePixelModelSizeM(project, layout);
         const pxTemplate = buildTemplatePartMesh('wash_pixel', pxLayout);
         totalVertices += countVertices(pxTemplate);
@@ -361,9 +362,11 @@ export class FixturePreview3D {
         dot.position.set(pxX, layout.beamGdtfPos.z - 0.002, 0);
         newGroup.add(dot);
       }
-      const pxTemplate = buildTemplatePartMesh('box', pxLayout);
-      totalVertices += countVertices(pxTemplate);
-      this.disposeGroup(pxTemplate);
+      if (project.pixelConfig?.outputMode !== 'direct_beams') {
+        const pxTemplate = buildTemplatePartMesh('box', pxLayout);
+        totalVertices += countVertices(pxTemplate);
+        this.disposeGroup(pxTemplate);
+      }
     } else if (project.templateId === 'led_tape_single') {
       const bodySize = layout.parts.body.sizeM;
       const bodyObj = await buildPartObject3D(project.models?.parts?.body, bodySize);
@@ -407,6 +410,7 @@ export class FixturePreview3D {
           newBeamMats.push(beamMat);
           const beamMesh = new THREE.Mesh(beamGeom, beamMat);
           beamMesh.position.set(0, layout.beamGdtfPos.z, 0);
+          beamMesh.userData.isBeamHelper = true;
           newGroup.add(beamMesh);
         }
       }
@@ -439,9 +443,9 @@ export class FixturePreview3D {
 
     this.applyTestTransforms(project.previewTest);
 
-    // 初回または明示リセット時のみターゲット中心を機材の高さ半分に自動調整（編集中は視点を保持）
+    // 初回または明示リセット時のみターゲット中心を機材の本体中心に自動調整（編集中は視点を保持）
     if (resetTarget || !this.hasInitializedTarget) {
-      const box = new THREE.Box3().setFromObject(this.fixtureGroup);
+      const box = this.computeFixtureBodyBox();
       if (!box.isEmpty()) {
         const center = new THREE.Vector3();
         box.getCenter(center);
@@ -513,7 +517,9 @@ export class FixturePreview3D {
         depthWrite: false,
       });
       matCollector.push(pyramidMat);
-      group.add(new THREE.Mesh(pyramidGeom, pyramidMat));
+      const frustumMesh = new THREE.Mesh(pyramidGeom, pyramidMat);
+      frustumMesh.userData.isBeamHelper = true;
+      group.add(frustumMesh);
       return group;
     }
 
@@ -545,6 +551,7 @@ export class FixturePreview3D {
 
     const cone = new THREE.Mesh(coneGeom, coneMat);
     cone.position.set(0, -lengthM / 2, 0);
+    cone.userData.isBeamHelper = true;
     group.add(cone);
     return group;
   }
@@ -568,6 +575,19 @@ export class FixturePreview3D {
     return outCanvas.toDataURL('image/png');
   }
 
+  computeFixtureBodyBox() {
+    const box = new THREE.Box3();
+    this.fixtureGroup.traverse((obj) => {
+      if (obj.isMesh && !obj.userData?.isBeamHelper) {
+        box.expandByObject(obj);
+      }
+    });
+    if (box.isEmpty()) {
+      box.setFromObject(this.fixtureGroup);
+    }
+    return box;
+  }
+
   /**
    * Blender 風の視点プリセット切替（正面 / 側面 / 上面 / リセット）
    */
@@ -582,8 +602,8 @@ export class FixturePreview3D {
     } else if (preset === 'top') {
       this.camera.position.set(target.x, target.y + dist, target.z + 0.001);
     } else {
-      // reset: 機材の中心にターゲットも戻す
-      const box = new THREE.Box3().setFromObject(this.fixtureGroup);
+      // reset: ビーム円錐を除いた機材本体中心にターゲットも戻す
+      const box = this.computeFixtureBodyBox();
       if (!box.isEmpty()) {
         box.getCenter(target);
         this.controls.target.copy(target);
@@ -610,13 +630,16 @@ export class FixturePreview3D {
   dispose() {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.controls?.dispose();
     this.disposeGroup(this.fixtureGroup);
+    if (this.gridHelper) disposeObject3D(this.gridHelper);
+    if (this.axesHelper) disposeObject3D(this.axesHelper);
     this.renderer.dispose();
   }
 }
 
-const GDTF_TO_THREE_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
-const THREE_TO_GDTF_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+export const GDTF_TO_THREE_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
+export const THREE_TO_GDTF_M = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
 
 function gdtfRotationToThreeQuaternion(rotDeg) {
   const rx = THREE.MathUtils.degToRad(rotDeg?.x || 0);
@@ -627,7 +650,7 @@ function gdtfRotationToThreeQuaternion(rotDeg) {
   return new THREE.Quaternion().setFromRotationMatrix(mThree);
 }
 
-function buildRectFrustumGeometry(startW, startH, endW, endH, lengthM) {
+export function buildRectFrustumGeometry(startW, startH, endW, endH, lengthM) {
   const hw0 = startW / 2;
   const hh0 = startH / 2;
   const hw1 = endW / 2;

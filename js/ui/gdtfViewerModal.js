@@ -244,7 +244,10 @@ export class GdtfViewerModal {
                               : null;
                           let slotVisual = '';
                           if (slot?.imageDataUrl) {
-                            slotVisual = `<img class="gobo-thumb-xs" src="${escapeXml(slot.imageDataUrl)}" alt="" /> `;
+                            const safeSlotUrl = sanitizeImageDataUrl(slot.imageDataUrl);
+                            slotVisual = safeSlotUrl
+                              ? `<img class="gobo-thumb-xs" src="${escapeXml(safeSlotUrl)}" alt="" /> `
+                              : '';
                           } else if (slot?.previewHex) {
                             slotVisual = `<span class="color-dot-inline" style="background:${escapeXml(slot.previewHex)};"></span> `;
                           }
@@ -377,8 +380,9 @@ export class GdtfViewerModal {
             .map((w) => {
               const rows = w.slots
                 .map((s) => {
-                  const visual = s.imageDataUrl
-                    ? `<img class="gobo-thumb" src="${escapeXml(s.imageDataUrl)}" alt="" />`
+                  const safeSlotUrl = s.imageDataUrl ? sanitizeImageDataUrl(s.imageDataUrl) : '';
+                  const visual = safeSlotUrl
+                    ? `<img class="gobo-thumb" src="${escapeXml(safeSlotUrl)}" alt="" />`
                     : s.previewHex
                       ? `<span class="color-swatch-box" style="background:${escapeXml(s.previewHex)};"></span>`
                       : '<span class="hint-text">-</span>';
@@ -653,8 +657,12 @@ export class GdtfViewerModal {
 
     this.backdropEl.querySelectorAll('[data-viewer-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const bodyEl = this.backdropEl.querySelector('.gdtf-modal-body');
+        const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
         this.activeModeIndex = Number(btn.getAttribute('data-viewer-mode')) || 0;
         this.render();
+        const nextBodyEl = this.backdropEl.querySelector('.gdtf-modal-body');
+        if (nextBodyEl) nextBodyEl.scrollTop = prevScroll;
       });
     });
 
@@ -694,7 +702,14 @@ export class GdtfViewerModal {
     const instance = new GdtfInspectorPreview3D(host);
     this.preview3d = instance;
 
-    const res = await instance.loadInspection(this.inspection, this.activeModeIndex);
+    let res;
+    try {
+      res = await instance.loadInspection(this.inspection, this.activeModeIndex);
+    } catch (err) {
+      if (this.preview3d !== instance) return;
+      this.showToast(`3D プレビュー読み込みエラー: ${err?.message || err}`);
+      return;
+    }
     if (this.preview3d !== instance) return; // ロード中にモーダルが閉じられた・再生成された場合
 
     const vBadge = this.backdropEl.querySelector('#viewerVertexBadge');
