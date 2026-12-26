@@ -1530,3 +1530,29 @@ test('audit improvements: corrupt GLB JSON, XML parser guards, validator checks,
   assert.deepEqual(parseHexRgb('#12'), { r: 255, g: 255, b: 255 });
   assert.deepEqual(parseHexRgb('#f0a'), { r: 255, g: 0, b: 170 });
 });
+
+test('PhysicalDescriptions child elements follow GDTF 1.2 gdtf.xsd xs:sequence order', () => {
+  const p = createDefaultProject('static_par');
+  const { xml } = buildGdtfDescriptionXml(p);
+  const doc = parseXmlDocument(xml);
+  const ft = doc.children.find((c) => c.tag === 'FixtureType');
+  const phys = ft?.children.find((c) => c.tag === 'PhysicalDescriptions');
+  assert.ok(phys);
+  assert.deepEqual(
+    phys.children.map((c) => c.tag),
+    ['ColorSpace', 'Filters', 'Emitters', 'DMXProfiles', 'CRIs', 'Properties'],
+  );
+});
+
+test('moving_head default strobe channel uses 2-range Open + Strobe', () => {
+  const mh = createDefaultProject('moving_head');
+  const ch6 = mh.dmxModes[0].channels.find((c) => c.offset === 6);
+  assert.ok(ch6);
+  assert.equal(ch6.functions.length, 2);
+  assert.equal(ch6.functions[0].attribute, 'Shutter1');
+  assert.equal(ch6.functions[0].dmxFrom, 0);
+  assert.equal(ch6.functions[0].physicalFrom, 1);
+  assert.equal(ch6.functions[1].attribute, 'Shutter1Strobe');
+  assert.equal(ch6.functions[1].dmxFrom, 10);
+  assert.equal(ch6.functions[1].physicalFrom, 1);
+});

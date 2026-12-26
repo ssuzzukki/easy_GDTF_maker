@@ -270,7 +270,7 @@ function createDefaultDmxModes(templateId) {
           createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270),
           createSimpleChannel(3, 'Tilt', 'head', 2, 32768, 32768, -135, 135),
           createSimpleChannel(5, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'),
-          createSimpleChannel(6, 'Shutter1Strobe', 'beam', 1, 0, 0, 0, 20),
+          createStrobeChannel(6, 'beam'),
           createWheelChannel(7, 'Color1', 'beam', 'wheel_color_1'),
           createWheelChannel(8, 'Gobo1', 'beam', 'wheel_gobo_1'),
         ],

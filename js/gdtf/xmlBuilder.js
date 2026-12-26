@@ -422,8 +422,10 @@ export function buildGdtfDescriptionXml(project, options = {}) {
     lines.push('    <Wheels />');
   }
 
-  // (3) PhysicalDescriptions
+  // (3) PhysicalDescriptions (GDTF 1.2 gdtf.xsd xs:sequence 順: ColorSpace -> Filters -> Emitters -> DMXProfiles -> CRIs -> Properties)
   lines.push('    <PhysicalDescriptions>');
+  lines.push('      <ColorSpace Mode="sRGB" Name="Default" />');
+  lines.push('      <Filters />');
   if (emitterMap.size > 0) {
     lines.push('      <Emitters>');
     for (const em of emitterMap.values()) {
@@ -435,8 +437,6 @@ export function buildGdtfDescriptionXml(project, options = {}) {
   } else {
     lines.push('      <Emitters />');
   }
-  lines.push('      <Filters />');
-  lines.push('      <ColorSpace Mode="sRGB" Name="Default" />');
   lines.push('      <DMXProfiles />');
   lines.push('      <CRIs />');
   lines.push('      <Properties>');

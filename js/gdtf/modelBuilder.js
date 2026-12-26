@@ -373,6 +373,7 @@ export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
 
     // レンズ面（-Y 端）
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(rBot * 0.82, rBot * 0.82, 0.004, 14), lensMat);
+    lens.userData.isLensMesh = true;
     lens.scale.set(sx / (rBot * 2), 1, sy / (rBot * 2));
     lens.position.set(0, -sz + 0.002, 0);
     group.add(lens);
@@ -422,6 +423,7 @@ export function buildTemplatePartMesh(shape, targetSizeM, options = {}) {
     group.add(headMesh);
 
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.36, sx * 0.36, 0.008, 14), lensMat);
+    lens.userData.isLensMesh = true;
     lens.scale.set(1, 1, sy / sx);
     lens.position.set(0, -sz / 2 + 0.004, 0);
     group.add(lens);
@@ -950,42 +952,46 @@ export function readGlbFile(file) {
         }
         const base64 = btoa(binStr);
         const scene = await loadGlbFromBase64(base64);
-        const box = new THREE.Box3().setFromObject(scene);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        const vertexCount = countVertices(scene);
-        let hasTextureTransform = false;
-        const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
-        scene.traverse((obj) => {
-          if (!obj.isMesh || !obj.material) return;
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const mat of mats) {
-            for (const key of texKeys) {
-              const tex = mat?.[key];
-              if (
-                tex?.isTexture &&
-                (tex.offset.x !== 0 ||
-                  tex.offset.y !== 0 ||
-                  tex.repeat.x !== 1 ||
-                  tex.repeat.y !== 1 ||
-                  tex.rotation !== 0)
-              ) {
-                hasTextureTransform = true;
+        try {
+          const box = new THREE.Box3().setFromObject(scene);
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          const vertexCount = countVertices(scene);
+          let hasTextureTransform = false;
+          const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
+          scene.traverse((obj) => {
+            if (!obj.isMesh || !obj.material) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              for (const key of texKeys) {
+                const tex = mat?.[key];
+                if (
+                  tex?.isTexture &&
+                  (tex.offset.x !== 0 ||
+                    tex.offset.y !== 0 ||
+                    tex.repeat.x !== 1 ||
+                    tex.repeat.y !== 1 ||
+                    tex.rotation !== 0)
+                ) {
+                  hasTextureTransform = true;
+                }
               }
             }
-          }
-        });
-        resolve({
-          base64,
-          fileName: file.name,
-          vertexCount,
-          hasTextureTransform,
-          detectedSizeMm: {
-            x: Math.max(10, Math.round(size.x * 1000)),
-            y: Math.max(10, Math.round(size.z * 1000)), // Three.js Z -> GDTF Y
-            z: Math.max(10, Math.round(size.y * 1000)), // Three.js Y -> GDTF Z
-          },
-        });
+          });
+          resolve({
+            base64,
+            fileName: file.name,
+            vertexCount,
+            hasTextureTransform,
+            detectedSizeMm: {
+              x: Math.max(10, Math.round(size.x * 1000)),
+              y: Math.max(10, Math.round(size.z * 1000)), // Three.js Z -> GDTF Y
+              z: Math.max(10, Math.round(size.y * 1000)), // Three.js Y -> GDTF Z
+            },
+          });
+        } finally {
+          disposeObject3D(scene);
+        }
       } catch (err) {
         reject(err);
       }
