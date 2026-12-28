@@ -172,6 +172,10 @@ export function renderStep2(container, project, actions) {
           <span class="field-label">色温度 ColorTemperature [K]</span>
           <input type="number" min="1000" max="15000" step="100" data-beam-num="colorTemperature" value="${beam.colorTemperature}" />
         </label>
+        <label class="field">
+          <span class="field-label">演色性 CRI (0〜100)</span>
+          <input type="number" min="0" max="100" step="1" data-beam-num="colorRenderingIndex" value="${beam.colorRenderingIndex ?? 80}" />
+        </label>
       </div>
     </div>
 
@@ -1041,6 +1045,10 @@ function renderCustomNodeCard(resolved, depth, allNodes) {
             <label class="field">
               <span class="field-label">色温度 ColorTemperature [K]</span>
               <input type="number" min="1000" max="15000" step="100" data-cn-beam-num="${escapeXml(n.id)}:colorTemperature" value="${n.beam.colorTemperature ?? 6000}" />
+            </label>
+            <label class="field">
+              <span class="field-label">演色性 CRI (0〜100)</span>
+              <input type="number" min="0" max="100" step="1" data-cn-beam-num="${escapeXml(n.id)}:colorRenderingIndex" value="${n.beam.colorRenderingIndex ?? 80}" />
             </label>
           </div>
         </div>
