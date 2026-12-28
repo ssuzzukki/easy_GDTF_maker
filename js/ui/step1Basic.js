@@ -90,6 +90,14 @@ export function renderStep1(container, project, actions) {
           <span class="field-label">消費電力 [W]</span>
           <input type="number" min="0" step="1" data-num="beam.powerConsumption" value="${project.beam.powerConsumption}" />
         </label>
+        <label class="field">
+          <span class="field-label">動作温度 下限 [℃]</span>
+          <input type="number" min="-50" max="100" step="1" data-num="meta.operatingTempLow" value="${meta.operatingTempLow ?? 0}" />
+        </label>
+        <label class="field">
+          <span class="field-label">動作温度 上限 [℃]</span>
+          <input type="number" min="-50" max="150" step="1" data-num="meta.operatingTempHigh" value="${meta.operatingTempHigh ?? 40}" />
+        </label>
       </div>
     </div>
 

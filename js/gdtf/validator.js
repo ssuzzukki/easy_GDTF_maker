@@ -43,6 +43,11 @@ export function validateProject(project, totalVertexCount = 0) {
       '機種名（Name）に ! $ & ? . など GDTF Name 制約（Annex C）外の ASCII 記号が含まれています。書き出し時は "_" へ自動変換されます（日本語はそのまま保持されます）。',
     );
   }
+  const tLow = Number(project.meta?.operatingTempLow ?? 0);
+  const tHigh = Number(project.meta?.operatingTempHigh ?? 40);
+  if (!Number.isFinite(tLow) || !Number.isFinite(tHigh) || tLow > tHigh) {
+    warnings.push(`動作温度範囲 (OperatingTemperature: ${project.meta?.operatingTempLow}〜${project.meta?.operatingTempHigh}℃) が逆転または不正です。`);
+  }
 
   // 2. 寸法・ビームチェック
   if (isCustom) {
@@ -73,6 +78,14 @@ export function validateProject(project, totalVertexCount = 0) {
               `光源「${node.safeName}」の FieldAngle (${fAng}°) が BeamAngle (${bAng}°) より小さいため、書き出し時は ${bAng}° に自動補正されます。`,
             );
           }
+          if (b.colorRenderingIndex != null) {
+            const criVal = Number(b.colorRenderingIndex);
+            if (!Number.isFinite(criVal) || criVal < 0 || criVal > 100) {
+              warnings.push(
+                `光源「${node.safeName}」の CRI (${b.colorRenderingIndex}) が 0〜100 の範囲外のため、書き出し時に自動補正されます。`,
+              );
+            }
+          }
           if (b.beamType === 'Rectangle') {
             if (!(Number(b.throwRatio) > 0)) {
               errors.push(`光源「${node.safeName}」の ThrowRatio は 0 より大きい値を入力してください。`);
@@ -95,6 +108,14 @@ export function validateProject(project, totalVertexCount = 0) {
       warnings.push(
         `FieldAngle (${fieldAngle}°) が BeamAngle (${beamAngle}°) より小さいため、書き出し時は BeamAngle と同じ ${beamAngle}° に自動補正されます。`,
       );
+    }
+    if (project.beam?.colorRenderingIndex != null) {
+      const criVal = Number(project.beam.colorRenderingIndex);
+      if (!Number.isFinite(criVal) || criVal < 0 || criVal > 100) {
+        warnings.push(
+          `CRI (${project.beam.colorRenderingIndex}) が 0〜100 の範囲外のため、書き出し時に自動補正されます。`,
+        );
+      }
     }
   }
 
@@ -255,6 +276,11 @@ export function validateProject(project, totalVertexCount = 0) {
           if (!Number.isFinite(Number(fn.physicalFrom ?? 0)) || !Number.isFinite(Number(fn.physicalTo ?? 1))) {
             errors.push(
               `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の物理値 (PhysicalFrom / PhysicalTo) が不正です。`,
+            );
+          }
+          if (fn.realFade != null && (!Number.isFinite(Number(fn.realFade)) || Number(fn.realFade) < 0)) {
+            errors.push(
+              `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の RealFade (${fn.realFade}) は 0 以上にしてください。`,
             );
           }
           const linkedWheel = fn.wheelId ? wheelMap.get(fn.wheelId) : null;

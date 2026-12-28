@@ -1556,3 +1556,43 @@ test('moving_head default strobe channel uses 2-range Open + Strobe', () => {
   assert.equal(ch6.functions[1].dmxFrom, 10);
   assert.equal(ch6.functions[1].physicalFrom, 1);
 });
+
+test('spec-driven enhancements: OperatingTemperature, CRI, RealFade, OriginalAttribute, Master/Snap', () => {
+  const p = createDefaultProject('moving_head');
+  p.meta.operatingTempLow = -10;
+  p.meta.operatingTempHigh = 45;
+  p.beam.colorRenderingIndex = 92;
+  const chPan = p.dmxModes[0].channels.find((c) => c.offset === 1);
+  chPan.functions[0].realFade = 2.4;
+  chPan.functions[0].originalAttribute = 'Pan Motion';
+  const chGobo = p.dmxModes[0].channels.find((c) => c.offset === 8);
+  chGobo.snap = true;
+  chGobo.master = 'Group';
+
+  const vOk = validateProject(p, 100);
+  assert.equal(vOk.isValid, true);
+  assert.equal(vOk.warnings.some((w) => w.includes('OperatingTemperature')), false);
+
+  const { xml } = buildGdtfDescriptionXml(p);
+  assert.ok(xml.includes('<OperatingTemperature Low="-10" High="45" />'));
+  assert.ok(xml.includes('ColorRenderingIndex="92"'));
+  assert.ok(xml.includes('RealFade="2.4"'));
+  assert.ok(xml.includes('OriginalAttribute="Pan Motion"'));
+  assert.ok(xml.includes('Snap="Yes"'));
+  assert.ok(xml.includes('Master="Group"'));
+
+  // 逆転した動作温度と範囲外 CRI は警告、負の RealFade はエラー、NaN CRI は 80 にフォールバック
+  p.meta.operatingTempLow = 50;
+  p.meta.operatingTempHigh = 40;
+  p.beam.colorRenderingIndex = 120;
+  chPan.functions[0].realFade = -1;
+  const vBad = validateProject(p, 100);
+  assert.equal(vBad.isValid, false);
+  assert.ok(vBad.warnings.some((w) => w.includes('OperatingTemperature')));
+  assert.ok(vBad.warnings.some((w) => w.includes('CRI')));
+  assert.ok(vBad.errors.some((e) => e.includes('RealFade')));
+
+  p.beam.colorRenderingIndex = 'abc';
+  const { xml: nanCriXml } = buildGdtfDescriptionXml(p);
+  assert.ok(nanCriXml.includes('ColorRenderingIndex="80"'));
+});

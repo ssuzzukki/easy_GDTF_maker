@@ -376,6 +376,16 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
                 <label class="inline-label" title="0〜${maxDmx}">Highlight:
                   <input type="number" min="0" max="${maxDmx}" data-ch-hl="${ch.id}" value="${ch.highlightVal ?? 0}" style="width: ${res === 2 ? 70 : 56}px;" />
                 </label>
+                <label class="inline-label" title="Grand/Group マスターフェーダーとの連動">Master:
+                  <select data-ch-master="${ch.id}" class="select-compact">
+                    <option value="None" ${(!ch.master || ch.master === 'None') ? 'selected' : ''}>None</option>
+                    <option value="Grand" ${ch.master === 'Grand' ? 'selected' : ''}>Grand</option>
+                    <option value="Group" ${ch.master === 'Group' ? 'selected' : ''}>Group</option>
+                  </select>
+                </label>
+                <label class="inline-label" title="オンにするとフェードせず即座に切り替わります (Snap)">
+                  <input type="checkbox" data-ch-snap="${ch.id}" ${ch.snap ? 'checked' : ''} />Snap
+                </label>
               `
               }
             </div>
@@ -585,6 +595,19 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
       `
           : ''
       }
+      <details ${(fn.realFade > 0 || fn.originalAttribute) ? 'open' : ''} style="margin-top: 4px; font-size: 11px;">
+        <summary style="cursor: pointer; color: var(--text-muted);">
+          詳細設定 (RealFade / OriginalAttribute)
+        </summary>
+        <div style="margin-top: 5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <label class="inline-label" title="最小値から最大値までの実時間 [秒]（0 で省略）">RealFade [s]:
+            <input type="number" min="0" step="0.1" data-fn-realfade="${ch.id}:${fn.id}" value="${fn.realFade ?? 0}" style="width: 68px;" />
+          </label>
+          <label class="inline-label" title="メーカー取説上の元の機能名（任意）">OriginalAttribute:
+            <input type="text" data-fn-origattr="${ch.id}:${fn.id}" value="${escapeXml(fn.originalAttribute || '')}" placeholder="例: Pan Fine / Color Macro" style="width: 170px;" />
+          </label>
+        </div>
+      </details>
     </div>
   `;
 }
@@ -1034,6 +1057,26 @@ function bindDmxEvents(container, project, activeMode, actions) {
     });
   });
 
+  container.querySelectorAll('[data-ch-master]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const ch = findCh(sel.getAttribute('data-ch-master'));
+      if (ch) {
+        ch.master = sel.value;
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-ch-snap]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const ch = findCh(chk.getAttribute('data-ch-snap'));
+      if (ch) {
+        ch.snap = chk.checked;
+        actions.onSoftChange();
+      }
+    });
+  });
+
   container.querySelector('#btnFillGapChannels')?.addEventListener('click', () => {
     const used = new Set();
     let maxCh = 0;
@@ -1250,6 +1293,28 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const fn = findFn(chId, fnId);
       if (fn) {
         fn.physicalTo = Number(el.value) || 0;
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-realfade]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-realfade').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.realFade = Math.max(0, Number(el.value) || 0);
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-origattr]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-origattr').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.originalAttribute = el.value;
         actions.onSoftChange();
       }
     });

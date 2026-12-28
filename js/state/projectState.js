@@ -45,6 +45,8 @@ export function createDefaultProject(templateId = 'static_par') {
               : tpl.id === 'static_par'
                 ? 0.4
                 : 0.3,
+      operatingTempLow: 0,
+      operatingTempHigh: 40,
       fixtureTypeId: generateUuid(),
     },
     dimensionsMm: { ...tpl.defaultDimensionsMm },
@@ -178,6 +180,7 @@ export function createCustomNode(type = 'geometry', overrides = {}) {
       powerConsumption: 100,
       luminousFlux: 3000,
       colorTemperature: 6000,
+      colorRenderingIndex: 80,
       ...(overrides.beam || {}),
     },
     display: {
@@ -1089,6 +1092,8 @@ export function migrateProjectData(raw) {
           defaultVal: Math.round(toFiniteNumber(fn?.defaultVal, 0, 0, maxDmx)),
           physicalFrom: toFiniteNumber(fn?.physicalFrom, 0),
           physicalTo: toFiniteNumber(fn?.physicalTo, 1),
+          realFade: toFiniteNumber(fn?.realFade, 0, 0),
+          originalAttribute: String(fn?.originalAttribute || ''),
           wheelId: String(fn?.wheelId || ''),
           autoSplitWheel: Boolean(fn?.autoSplitWheel),
           excludeOpenFromAutoSplit: Boolean(fn?.excludeOpenFromAutoSplit),
@@ -1196,6 +1201,7 @@ export function migrateProjectData(raw) {
               powerConsumption: toFiniteNumber(n?.beam?.powerConsumption, 100, 0),
               luminousFlux: toFiniteNumber(n?.beam?.luminousFlux, 3000, 1),
               colorTemperature: toFiniteNumber(n?.beam?.colorTemperature, 6000, 1000, 15000),
+              colorRenderingIndex: Math.round(toFiniteNumber(n?.beam?.colorRenderingIndex, 80, 0, 100)),
             },
             display: {
               textureName: String(n?.display?.textureName || ''),
@@ -1214,6 +1220,8 @@ export function migrateProjectData(raw) {
       shortName: String(raw?.meta?.shortName ?? ''),
       description: String(raw?.meta?.description ?? ''),
       weightKg: toFiniteNumber(raw?.meta?.weightKg, base.meta.weightKg, 0),
+      operatingTempLow: toFiniteNumber(raw?.meta?.operatingTempLow, 0, -50, 100),
+      operatingTempHigh: toFiniteNumber(raw?.meta?.operatingTempHigh, 40, -50, 150),
       fixtureTypeId: String(raw?.meta?.fixtureTypeId || base.meta.fixtureTypeId),
     },
     dimensionsMm: {
@@ -1231,6 +1239,7 @@ export function migrateProjectData(raw) {
       powerConsumption: toFiniteNumber(raw?.beam?.powerConsumption, base.beam.powerConsumption, 0),
       luminousFlux: toFiniteNumber(raw?.beam?.luminousFlux, base.beam.luminousFlux, 1),
       colorTemperature: toFiniteNumber(raw?.beam?.colorTemperature, base.beam.colorTemperature, 1000, 15000),
+      colorRenderingIndex: Math.round(toFiniteNumber(raw?.beam?.colorRenderingIndex, 80, 0, 100)),
     },
     washConfig: {
       hasTilt: raw?.washConfig?.hasTilt !== undefined ? Boolean(raw.washConfig.hasTilt) : base.washConfig.hasTilt,

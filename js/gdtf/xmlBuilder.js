@@ -440,7 +440,10 @@ export function buildGdtfDescriptionXml(project, options = {}) {
   lines.push('      <DMXProfiles />');
   lines.push('      <CRIs />');
   lines.push('      <Properties>');
-  lines.push('        <OperatingTemperature Low="0" High="40" />');
+  const tempLow = Number.isFinite(Number(project.meta.operatingTempLow)) ? Number(project.meta.operatingTempLow) : 0;
+  const tempHighRaw = Number.isFinite(Number(project.meta.operatingTempHigh)) ? Number(project.meta.operatingTempHigh) : 40;
+  const tempHigh = Math.max(tempLow, tempHighRaw);
+  lines.push(`        <OperatingTemperature Low="${formatFloat(tempLow, 1)}" High="${formatFloat(tempHigh, 1)}" />`);
   lines.push(`        <Weight Value="${formatFloat(project.meta.weightKg ?? 0, 3)}" />`);
   lines.push('        <LegHeight Value="0" />');
   lines.push('      </Properties>');
@@ -772,12 +775,16 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
     }
 
     // ChannelSet 構築
+    const origAttr = String(fn.originalAttribute || '').trim();
+    const originalAttrStr = origAttr ? ` OriginalAttribute="${escapeXml(origAttr)}"` : '';
+    const realFadeNum = Number(fn.realFade);
+    const realFadeAttr = Number.isFinite(realFadeNum) && realFadeNum > 0 ? ` RealFade="${formatFloat(realFadeNum, 3)}"` : '';
     const channelSets = buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel);
     const openTag =
-      `              <ChannelFunction Name="${escapeXml(fn.safeName)}" Attribute="${escapeXml(attrName)}" ` +
+      `              <ChannelFunction Name="${escapeXml(fn.safeName)}" Attribute="${escapeXml(attrName)}"${originalAttrStr} ` +
       `DMXFrom="${dmxFromStr}" Default="${defaultStr}" ` +
       `PhysicalFrom="${formatFloat(fn.physicalFrom ?? 0, 3)}" PhysicalTo="${formatFloat(fn.physicalTo ?? 1, 3)}"` +
-      `${emitterAttr}${wheelAttr}${modeMasterAttr}>`;
+      `${realFadeAttr}${emitterAttr}${wheelAttr}${modeMasterAttr}>`;
 
     if (channelSets.length === 0) {
       lines.push(openTag.replace(/>$/, ' />'));
@@ -870,6 +877,8 @@ function buildBeamAttributes(beam = {}) {
       ? `ThrowRatio="${formatFloat(Math.max(0.1, beam.throwRatio ?? 1.5), 4)}" ` +
         `RectangleRatio="${formatFloat(Math.max(0.1, beam.rectangleRatio ?? 1.7778), 4)}" `
       : '';
+  const rawCri = Number(beam.colorRenderingIndex);
+  const cri = Number.isFinite(rawCri) ? Math.max(0, Math.min(100, Math.round(rawCri))) : 80;
   return (
     `LampType="${escapeXml(beam.lampType || 'LED')}" ` +
     `PowerConsumption="${formatFloat(beam.powerConsumption ?? 20, 1)}" ` +
@@ -880,7 +889,7 @@ function buildBeamAttributes(beam = {}) {
     rectAttrs +
     `BeamRadius="${formatFloat(beamRadiusM, 4)}" ` +
     `BeamType="${escapeXml(beamType)}" ` +
-    `ColorRenderingIndex="80"`
+    `ColorRenderingIndex="${cri}"`
   );
 }
 
