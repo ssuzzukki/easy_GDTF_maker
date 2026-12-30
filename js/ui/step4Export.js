@@ -16,6 +16,15 @@ import {
 
 export function renderStep4(container, project, actions, totalVertexCount = 0) {
   const result = validateProject(project, totalVertexCount);
+  const modeCount = (project.dmxModes || []).length;
+  const maxChCount = (project.dmxModes || []).reduce((maxM, m) => {
+    const mMax = (m.channels || []).reduce((maxC, ch) => {
+      const end = (Number(ch.offset) || 1) + (ch.resolution === 2 ? 1 : 0);
+      return Math.max(maxC, end);
+    }, 0);
+    return Math.max(maxM, mMax);
+  }, 0);
+  const wheelCount = (project.wheels || []).length;
   const safeMfg = sanitizeArchiveFileNamePart(sanitizeGdtfName(project.meta.manufacturer || 'Generic', 'Generic'), 'Generic');
   const safeName = sanitizeArchiveFileNamePart(sanitizeGdtfName(project.meta.name || 'Fixture', 'Fixture'), 'Fixture');
   const expectedFileName = `${safeMfg}@${safeName}.gdtf`;
@@ -66,6 +75,24 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
 
     <div class="section-box">
       <h2 class="section-title">3. GDTF ファイル書き出し</h2>
+      <dl class="summary-strip">
+        <div class="summary-item">
+          <dt>DMX モード</dt>
+          <dd>${modeCount}</dd>
+        </div>
+        <div class="summary-item">
+          <dt>共通/最大 CH</dt>
+          <dd>${maxChCount}ch</dd>
+        </div>
+        <div class="summary-item">
+          <dt>ホイール</dt>
+          <dd>${wheelCount}</dd>
+        </div>
+        <div class="summary-item">
+          <dt>合計頂点数</dt>
+          <dd class="${totalVertexCount > 1200 ? 'is-warn' : ''}">${totalVertexCount}</dd>
+        </div>
+      </dl>
       <p class="hint-text">出力ファイル名: <strong class="mono">${escapeXml(expectedFileName)}</strong></p>
       <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
         <button type="button" class="btn btn-primary" id="btnExportGdtf" ${!result.isValid ? 'disabled title="エラーを解消してから出力してください"' : ''}>

@@ -638,6 +638,8 @@ export function parseGdtfDescriptionXml(xmlText) {
   return {
     meta,
     revisions,
+    fixtureTypeChildTags: (ft.children || []).map((c) => c.tag),
+    physicalDescChildTags: (physRoot?.children || []).map((c) => c.tag),
     attributeDefinitions: {
       activationGroups,
       featureGroups,
@@ -814,6 +816,62 @@ export function runImportedGdtfChecks(parsed, options = {}) {
   if (!parsed.meta.name) errors.push('FixtureType の Name が空です');
   if (!parsed.meta.manufacturer) warnings.push('FixtureType の Manufacturer が空です');
   if (!parsed.meta.fixtureTypeId) warnings.push('FixtureTypeID が設定されていません');
+
+  // XSD xs:sequence 要素順序チェック（FixtureType / PhysicalDescriptions）
+  const checkSequenceOrder = (actualTags, expectedOrder) => {
+    let lastIdx = -1;
+    for (const tag of actualTags || []) {
+      const idx = expectedOrder.indexOf(tag);
+      if (idx === -1) continue;
+      if (idx < lastIdx) return false;
+      lastIdx = idx;
+    }
+    return true;
+  };
+  const FT_EXPECTED_ORDER = [
+    'AttributeDefinitions',
+    'Wheels',
+    'PhysicalDescriptions',
+    'Models',
+    'Geometries',
+    'DMXModes',
+    'Revisions',
+    'FTPresets',
+    'Protocols',
+  ];
+  const PHYS_EXPECTED_ORDER = [
+    'ColorSpace',
+    'AdditionalColorSpaces',
+    'Gamuts',
+    'Filters',
+    'Emitters',
+    'DMXProfiles',
+    'CRIs',
+    'Connectors',
+    'Properties',
+  ];
+  if (Array.isArray(parsed.fixtureTypeChildTags) && !checkSequenceOrder(parsed.fixtureTypeChildTags, FT_EXPECTED_ORDER)) {
+    warnings.push(
+      `FixtureType の子要素順が GDTF 1.2 仕様（Table 4）と異なります: ${parsed.fixtureTypeChildTags.join(' → ')}`,
+    );
+  }
+  if (Array.isArray(parsed.physicalDescChildTags) && !checkSequenceOrder(parsed.physicalDescChildTags, PHYS_EXPECTED_ORDER)) {
+    warnings.push(
+      `PhysicalDescriptions の子要素順が gdtf.xsd（xs:sequence）と異なります: ${parsed.physicalDescChildTags.join(' → ')}（推奨: ColorSpace → Filters → Emitters → ...）`,
+    );
+  }
+  for (const rev of parsed.revisions || []) {
+    if (rev.date && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(rev.date)) {
+      warnings.push(`Revision Date "${rev.date}" が GDTF 形式 (yyyy-mm-ddThh:mm:ss) と異なります`);
+    }
+  }
+  for (const em of parsed.physicalDescriptions?.emitters || []) {
+    const hasColor = Boolean(String(em.colorXyY || '').trim());
+    const hasWl = em.dominantWaveLength != null && Number.isFinite(em.dominantWaveLength);
+    if (!hasColor && !hasWl) {
+      warnings.push(`Emitter "${em.name}" に Color と DominantWaveLength のどちらも設定されていません（GDTF Table 16）`);
+    }
+  }
 
   // Annex C Name 文字制約
   if (parsed.meta.name && hasInvalidGdtfNameChars(parsed.meta.name)) {

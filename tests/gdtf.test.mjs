@@ -76,7 +76,7 @@ const { buildGdtfPackage } = await import(pathToFileURL(path.join(repoDir, 'js/g
 const { cieXyYToHex, getStandardEmitterForAttribute, hexToCieXyY, parseHexRgb } = await import(
   pathToFileURL(path.join(repoDir, 'js/gdtf/color.js')).href
 );
-const { inspectGdtfPackage, parseGdtfDescriptionXml, parseGlbMetadata, parseXmlDocument } = await import(
+const { inspectGdtfPackage, parseGdtfDescriptionXml, parseGlbMetadata, parseXmlDocument, runImportedGdtfChecks } = await import(
   pathToFileURL(path.join(repoDir, 'js/gdtf/importer.js')).href
 );
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
@@ -1712,4 +1712,26 @@ test('validator catches duplicate mode, wheel, and slot names plus non-integer d
   assert.ok(res.warnings.some((w) => w.includes('ホイール名') && w.includes('重複')));
   assert.ok(res.warnings.some((w) => w.includes('スロット名') && w.includes('重複')));
   assert.ok(res.errors.some((e) => e.includes('整数範囲外')));
+});
+
+test('importer flags out-of-order PhysicalDescriptions, invalid Revision Date, and incomplete Emitter', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="BadOrder" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000001">
+    <AttributeDefinitions><ActivationGroups /><FeatureGroups /><Attributes /></AttributeDefinitions>
+    <PhysicalDescriptions>
+      <Emitters><Emitter Name="NoColorOrWl" /></Emitters>
+      <Filters />
+      <ColorSpace Mode="sRGB" Name="Default" />
+    </PhysicalDescriptions>
+    <Geometries><Geometry Name="Body" /></Geometries>
+    <DMXModes><DMXMode Name="M1" Geometry="Body"><DMXChannels /></DMXMode></DMXModes>
+    <Revisions><Revision Text="bad" Date="2026-12-31T00:00:00Z" /></Revisions>
+  </FixtureType>
+</GDTF>`;
+  const parsed = parseGdtfDescriptionXml(xml);
+  const res = runImportedGdtfChecks(parsed);
+  assert.ok(res.warnings.some((w) => w.includes('PhysicalDescriptions')));
+  assert.ok(res.warnings.some((w) => w.includes('Revision Date')));
+  assert.ok(res.warnings.some((w) => w.includes('Emitter "NoColorOrWl"')));
 });
