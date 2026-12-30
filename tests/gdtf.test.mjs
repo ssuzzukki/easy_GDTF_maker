@@ -44,12 +44,14 @@ const { isAttributeDictionaryLoaded, setAttributeDictionary } = await import(
 );
 const {
   buildSpinDirectionChannelSets,
+  cloneDmxMode,
   createCustomNode,
   createDefaultProject,
   createSamplePreset,
   createSimpleChannel,
   createStrobeChannel,
   createWheelChannel,
+  moveWheelSlot,
   parseProjectJson,
   removeChannelFromMode,
 } = await import(pathToFileURL(path.join(repoDir, 'js/state/projectState.js')).href);
@@ -1851,4 +1853,73 @@ test('importer validates Relation Master/Follower references and Type', () => {
   assert.ok(res.errors.some((e) => e.includes('Type "Add"')));
   assert.ok(res.warnings.some((w) => w.includes('Master "MissingCh"')));
   assert.ok(res.warnings.some((w) => w.includes('Follower "MissingCh.Dimmer.Fn"')));
+});
+
+test('cloneDmxMode remaps ModeMaster/Relations IDs, moveWheelSlot updates WheelSlotIndex, and importer checks ChannelSets', () => {
+  // 1. cloneDmxMode
+  const p = createDefaultProject('moving_head');
+  const srcMode = p.dmxModes[0];
+  srcMode.description = 'Orig mode';
+  const chDim = srcMode.channels.find((c) => c.offset === 5);
+  const chColor = srcMode.channels.find((c) => c.offset === 7);
+  chColor.functions[0].modeMasterChannelId = chDim.id;
+  srcMode.relations = [
+    { id: 'r1', name: 'DimCol', masterChannelId: chDim.id, followerChannelId: chColor.id, type: 'Multiply' },
+  ];
+  const copy = cloneDmxMode(srcMode, 'Standard_Copy');
+  assert.notEqual(copy.id, srcMode.id);
+  assert.equal(copy.description, 'Orig mode');
+  const copyDim = copy.channels.find((c) => c.offset === 5);
+  const copyColor = copy.channels.find((c) => c.offset === 7);
+  assert.notEqual(copyDim.id, chDim.id);
+  assert.equal(copyColor.functions[0].modeMasterChannelId, copyDim.id);
+  assert.equal(copy.relations[0].masterChannelId, copyDim.id);
+  assert.equal(copy.relations[0].followerChannelId, copyColor.id);
+  copyDim.offset = 99;
+  assert.equal(chDim.offset, 5);
+
+  // 2. moveWheelSlot updates WheelSlotIndex references across modes
+  assert.equal(moveWheelSlot(p, 0, 0, 'up'), false);
+  chColor.functions[0].channelSets = [
+    { name: 'Red', dmxFrom: 0, wheelSlotIndex: 2 },
+    { name: 'Blue', dmxFrom: 128, wheelSlotIndex: 3 },
+  ];
+  assert.equal(moveWheelSlot(p, 0, 1, 'down'), true);
+  assert.equal(p.wheels[0].slots[1].name, 'Blue');
+  assert.equal(p.wheels[0].slots[2].name, 'Red');
+  assert.equal(chColor.functions[0].channelSets[0].wheelSlotIndex, 3);
+  assert.equal(chColor.functions[0].channelSets[1].wheelSlotIndex, 2);
+
+  // 3. importer catches WheelSlotIndex out-of-range and duplicate ChannelSet DMXFrom
+  const badCsXml = `<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="BadCs" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000004">
+    <AttributeDefinitions>
+      <ActivationGroups />
+      <FeatureGroups><FeatureGroup Name="Color" Pretty="Color"><Feature Name="Color" /></FeatureGroup></FeatureGroups>
+      <Attributes><Attribute Name="Color1" Pretty="Color1" Feature="Color.Color" /></Attributes>
+    </AttributeDefinitions>
+    <Wheels><Wheel Name="CW"><Slot Name="Open" /><Slot Name="Red" /></Wheel></Wheels>
+    <Geometries><Geometry Name="Body" /></Geometries>
+    <DMXModes>
+      <DMXMode Name="M1" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel Offset="1" Geometry="Body">
+            <LogicalChannel Attribute="Color1">
+              <ChannelFunction Name="Color1" Attribute="Color1" DMXFrom="0/1" Default="0/1" Wheel="CW">
+                <ChannelSet Name="A" DMXFrom="0/1" WheelSlotIndex="1" />
+                <ChannelSet Name="B" DMXFrom="0/1" WheelSlotIndex="5" />
+              </ChannelFunction>
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>`;
+  const parsed = parseGdtfDescriptionXml(badCsXml);
+  const res = runImportedGdtfChecks(parsed);
+  assert.equal(res.isValid, false);
+  assert.ok(res.errors.some((e) => e.includes('WheelSlotIndex (5)')));
+  assert.ok(res.warnings.some((w) => w.includes('DMXFrom (0/1)')));
 });

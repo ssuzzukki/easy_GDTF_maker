@@ -980,7 +980,8 @@ export function runImportedGdtfChecks(parsed, options = {}) {
   }
 
   // 4. DMX モード・参照整合性チェック
-  const wheelNames = new Set(parsed.wheels.map((w) => w.name));
+  const wheelByName = new Map(parsed.wheels.map((w) => [w.name, w]));
+  const wheelNames = new Set(wheelByName.keys());
   const emitterNames = new Set(parsed.physicalDescriptions.emitters.map((e) => e.name));
   const filterNames = new Set(parsed.physicalDescriptions.filters.map((f) => f.name));
   const modelNames = new Set(parsed.models.map((m) => m.name));
@@ -1020,6 +1021,30 @@ export function runImportedGdtfChecks(parsed, options = {}) {
         }
         if (fn.modeMaster && !doesModeMasterMatchChannel(fn.modeMaster, mode.channels)) {
           warnings.push(`モード "${mode.name}" の ModeMaster "${fn.modeMaster}" に対応するチャンネル／機能が見つかりません`);
+        }
+        const linkedWheel = fn.wheel ? wheelByName.get(fn.wheel) : null;
+        const seenCsFrom = new Set();
+        for (const cs of fn.channelSets || []) {
+          if (cs.dmxFromRaw) {
+            if (seenCsFrom.has(cs.dmxFromRaw)) {
+              warnings.push(`モード "${mode.name}" の "${fn.name || fn.attribute}" 内で ChannelSet の DMXFrom (${cs.dmxFromRaw}) が重複しています`);
+            } else {
+              seenCsFrom.add(cs.dmxFromRaw);
+            }
+          }
+          if (cs.wheelSlotIndex != null) {
+            if (!linkedWheel) {
+              warnings.push(`モード "${mode.name}" の ChannelSet "${cs.name || ''}" に WheelSlotIndex (${cs.wheelSlotIndex}) がありますが Wheel が未設定です`);
+            } else if (
+              !Number.isInteger(cs.wheelSlotIndex) ||
+              cs.wheelSlotIndex < 1 ||
+              cs.wheelSlotIndex > linkedWheel.slots.length
+            ) {
+              errors.push(
+                `モード "${mode.name}" の ChannelSet "${cs.name || ''}" の WheelSlotIndex (${cs.wheelSlotIndex}) が Wheel "${linkedWheel.name}" の範囲 (1〜${linkedWheel.slots.length}) 外です`,
+              );
+            }
+          }
         }
       }
     }

@@ -6,9 +6,11 @@
 import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
 import {
   buildSpinDirectionChannelSets,
+  cloneDmxMode,
   createSimpleChannel,
   createStrobeChannel,
   createWheelChannel,
+  moveWheelSlot,
   removeChannelFromMode,
 } from '../state/projectState.js';
 import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
@@ -116,7 +118,10 @@ export function renderStep3(container, project, actions) {
     <div class="section-box">
       <h2 class="section-title">
         <span>2. DMX モード・チャンネル設定</span>
-        <button type="button" class="btn btn-sm" id="btnAddDmxMode">+ モード追加</button>
+        <div style="display: flex; gap: 6px;">
+          <button type="button" class="btn btn-sm" id="btnDuplicateDmxMode">モード複製</button>
+          <button type="button" class="btn btn-sm" id="btnAddDmxMode">+ モード追加</button>
+        </div>
       </h2>
 
       <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
@@ -242,7 +247,11 @@ function renderWheelsHtml(wheels) {
                        </div>`
               }
               <span class="hint-text">${slot.isOpen ? 'Open' : w.type === 'gobo' && !slot.imageDataUrl ? `自動番号(${goboNum})` : ''}</span>
-              <button type="button" class="btn btn-sm btn-danger" data-del-slot="${wIdx}:${sIdx}">削除</button>
+              <span style="display: inline-flex; gap: 3px;">
+                <button type="button" class="btn btn-sm" data-move-slot="${wIdx}:${sIdx}:up" title="上へ">↑</button>
+                <button type="button" class="btn btn-sm" data-move-slot="${wIdx}:${sIdx}:down" title="下へ">↓</button>
+                <button type="button" class="btn btn-sm btn-danger" data-del-slot="${wIdx}:${sIdx}">削除</button>
+              </span>
             </div>
           `;
         })
@@ -814,6 +823,16 @@ function bindWheelEvents(container, project, actions) {
     });
   });
 
+  container.querySelectorAll('[data-move-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [wIdxStr, sIdxStr, dir] = btn.getAttribute('data-move-slot').split(':');
+      if (moveWheelSlot(project, Number(wIdxStr), Number(sIdxStr), dir)) {
+        actions.onSoftChange();
+        actions.rerenderCurrentStep();
+      }
+    });
+  });
+
   container.querySelectorAll('[data-del-slot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const [wIdx, sIdx] = btn.getAttribute('data-del-slot').split(':').map(Number);
@@ -921,6 +940,16 @@ function bindPixelEvents(container, project, actions) {
 }
 
 function bindDmxEvents(container, project, activeMode, actions) {
+  container.querySelector('#btnDuplicateDmxMode')?.addEventListener('click', () => {
+    const duplicated = cloneDmxMode(activeMode, `${activeMode.name || 'Mode'}_Copy`);
+    project.dmxModes.push(duplicated);
+    activeModeIndex = project.dmxModes.length - 1;
+    actions.onSoftChange();
+    actions.onModeSelectionChanged?.();
+    actions.rerenderCurrentStep();
+    actions.showToast(`モード「${duplicated.name}」を複製しました`);
+  });
+
   container.querySelector('#btnAddDmxMode')?.addEventListener('click', () => {
     const idx = project.dmxModes.length + 1;
     project.dmxModes.push({

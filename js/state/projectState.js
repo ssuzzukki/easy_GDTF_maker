@@ -1362,3 +1362,78 @@ export function removeChannelFromMode(mode, channelId) {
     }
   }
 }
+
+/**
+ * DMX モードを複製し、ModeMaster / Relations のチャンネル ID 参照も新 ID へ付け替える
+ */
+export function cloneDmxMode(srcMode, newName = 'Mode Copy') {
+  const stamp = Date.now().toString(36);
+  const rand = () => Math.random().toString(36).slice(2, 5);
+  const chIdMap = new Map();
+  const clonedChannels = (srcMode?.channels || []).map((ch, cIdx) => {
+    const newChId = `ch_${stamp}_${cIdx}_${rand()}`;
+    chIdMap.set(ch.id, newChId);
+    return {
+      ...ch,
+      id: newChId,
+      functions: (ch.functions || []).map((fn, fIdx) => ({
+        ...fn,
+        id: `cf_${stamp}_${cIdx}_${fIdx}_${rand()}`,
+        channelSets: (fn.channelSets || []).map((cs) => ({ ...cs })),
+      })),
+    };
+  });
+  for (const ch of clonedChannels) {
+    for (const fn of ch.functions || []) {
+      if (fn.modeMasterChannelId) {
+        fn.modeMasterChannelId = chIdMap.get(fn.modeMasterChannelId) || '';
+      }
+    }
+  }
+  const clonedRelations = (srcMode?.relations || [])
+    .map((rel, rIdx) => ({
+      ...rel,
+      id: `rel_${stamp}_${rIdx}_${rand()}`,
+      masterChannelId: chIdMap.get(rel.masterChannelId) || '',
+      followerChannelId: chIdMap.get(rel.followerChannelId) || '',
+    }))
+    .filter((rel) => rel.masterChannelId && rel.followerChannelId);
+  return {
+    id: `mode_${stamp}_${rand()}`,
+    name: String(newName || `${srcMode?.name || 'Mode'}_Copy`),
+    description: String(srcMode?.description || ''),
+    channels: clonedChannels,
+    relations: clonedRelations,
+  };
+}
+
+/**
+ * ホイール内のスロットを上下に移動し、全 DMX モードの ChannelSet.wheelSlotIndex も追従させる
+ */
+export function moveWheelSlot(project, wheelIdx, slotIdx, direction) {
+  const wheel = project?.wheels?.[wheelIdx];
+  if (!wheel || !Array.isArray(wheel.slots)) return false;
+  const targetIdx = direction === 'up' ? slotIdx - 1 : slotIdx + 1;
+  if (slotIdx < 0 || slotIdx >= wheel.slots.length || targetIdx < 0 || targetIdx >= wheel.slots.length) {
+    return false;
+  }
+  const tmp = wheel.slots[slotIdx];
+  wheel.slots[slotIdx] = wheel.slots[targetIdx];
+  wheel.slots[targetIdx] = tmp;
+
+  const numA = slotIdx + 1;
+  const numB = targetIdx + 1;
+  for (const mode of project.dmxModes || []) {
+    for (const ch of mode.channels || []) {
+      for (const fn of ch.functions || []) {
+        if (fn.wheelId !== wheel.id || !Array.isArray(fn.channelSets)) continue;
+        for (const cs of fn.channelSets) {
+          const cur = Number(cs.wheelSlotIndex);
+          if (cur === numA) cs.wheelSlotIndex = numB;
+          else if (cur === numB) cs.wheelSlotIndex = numA;
+        }
+      }
+    }
+  }
+  return true;
+}

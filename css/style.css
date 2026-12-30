@@ -466,10 +466,10 @@ input[type="color"] {
 .wheel-slot-row {
   display: grid;
   grid-template-columns: 38px 1fr 120px auto auto;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
-  padding: 4px 0;
-  border-bottom: 1px solid #282c34;
+  padding: 5px 0;
+  border-bottom: 1px solid #252932;
 }
 
 .gobo-thumb {
