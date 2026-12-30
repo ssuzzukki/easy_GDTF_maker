@@ -1818,3 +1818,37 @@ test('DMXMode Description, RealAcceleration, Relations (Multiply/Override), and 
   removeChannelFromMode(mode, chDim.id);
   assert.equal(mode.relations.length, 0);
 });
+
+test('importer validates Relation Master/Follower references and Type', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="BadRel" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000003">
+    <AttributeDefinitions>
+      <ActivationGroups />
+      <FeatureGroups><FeatureGroup Name="Dimmer" Pretty="Dimmer"><Feature Name="Dimmer" /></FeatureGroup></FeatureGroups>
+      <Attributes><Attribute Name="Dimmer" Pretty="Dimmer" Feature="Dimmer.Dimmer" /></Attributes>
+    </AttributeDefinitions>
+    <Geometries><Geometry Name="Body" /></Geometries>
+    <DMXModes>
+      <DMXMode Name="M1" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel Offset="1" Geometry="Body">
+            <LogicalChannel Attribute="Dimmer">
+              <ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" Default="0/1" />
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+        <Relations>
+          <Relation Name="R1" Master="MissingCh" Follower="MissingCh.Dimmer.Fn" Type="Add" />
+        </Relations>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>`;
+  const parsed = parseGdtfDescriptionXml(xml);
+  const res = runImportedGdtfChecks(parsed);
+  assert.equal(res.isValid, false);
+  assert.ok(res.errors.some((e) => e.includes('Type "Add"')));
+  assert.ok(res.warnings.some((w) => w.includes('Master "MissingCh"')));
+  assert.ok(res.warnings.some((w) => w.includes('Follower "MissingCh.Dimmer.Fn"')));
+});

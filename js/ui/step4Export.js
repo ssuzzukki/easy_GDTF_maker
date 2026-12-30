@@ -98,6 +98,9 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
         <button type="button" class="btn btn-primary" id="btnExportGdtf" ${!result.isValid ? 'disabled title="エラーを解消してから出力してください"' : ''}>
           .gdtf を生成してダウンロード
         </button>
+        <button type="button" class="btn" id="btnInspectGeneratedGdtf" ${!result.isValid ? 'disabled title="エラーを解消してから検証してください"' : ''}>
+          確認ビューアで検証（保存なし）
+        </button>
         <span id="exportStatusText" class="hint-text"></span>
       </div>
       <p class="hint-text" style="margin-top: 10px;">
@@ -145,11 +148,14 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     actions.rerenderCurrentStep();
   });
 
+  const wasValid = result.isValid;
   container.querySelector('#btnExportGdtf')?.addEventListener('click', async () => {
     const statusEl = container.querySelector('#exportStatusText');
     const btn = container.querySelector('#btnExportGdtf');
+    const inspectBtn = container.querySelector('#btnInspectGeneratedGdtf');
     try {
       btn.disabled = true;
+      if (inspectBtn) inspectBtn.disabled = true;
       if (statusEl) statusEl.textContent = 'GLB / XML / ZIP を生成中...';
       const pkg = await buildGdtfPackage(project);
       triggerBrowserDownload(pkg.blob, pkg.fileName);
@@ -159,7 +165,28 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
       if (statusEl) statusEl.textContent = `失敗: ${err.message}`;
       actions.showToast(`書き出しエラー: ${err.message}`);
     } finally {
-      btn.disabled = false;
+      btn.disabled = !wasValid;
+      if (inspectBtn) inspectBtn.disabled = !wasValid;
+    }
+  });
+
+  container.querySelector('#btnInspectGeneratedGdtf')?.addEventListener('click', async () => {
+    const statusEl = container.querySelector('#exportStatusText');
+    const btn = container.querySelector('#btnInspectGeneratedGdtf');
+    const exportBtn = container.querySelector('#btnExportGdtf');
+    try {
+      btn.disabled = true;
+      if (exportBtn) exportBtn.disabled = true;
+      if (statusEl) statusEl.textContent = '検証用 .gdtf を生成中...';
+      const pkg = await buildGdtfPackage(project);
+      await actions.inspectGeneratedPackage?.(pkg.blob, pkg.fileName);
+      if (statusEl) statusEl.textContent = `検証中: ${pkg.fileName}（総頂点数: ${pkg.totalVertexCount}）`;
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `検証失敗: ${err.message}`;
+      actions.showToast(`検証エラー: ${err.message}`);
+    } finally {
+      btn.disabled = !wasValid;
+      if (exportBtn) exportBtn.disabled = !wasValid;
     }
   });
 

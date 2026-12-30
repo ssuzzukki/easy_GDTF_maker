@@ -31,6 +31,7 @@ import { renderStep2 } from './ui/step2Models.js';
 import { renderStep3, resetStep3UiState, setActiveModeIndex, getActiveModeIndex } from './ui/step3DmxWheels.js';
 import { renderStep4 } from './ui/step4Export.js';
 import { GdtfViewerModal } from './ui/gdtfViewerModal.js';
+import { inspectGdtfPackage } from './gdtf/importer.js';
 
 let project = loadDraftFromStorage() || createDefaultProject('static_par');
 let currentStep = 1;
@@ -85,6 +86,12 @@ const actions = {
   captureThumbnail() {
     return preview3d ? preview3d.captureThumbnailDataUrl(256) : '';
   },
+  async inspectGeneratedPackage(blob, fileName) {
+    if (!gdtfViewerModal || !blob) return;
+    const buf = await blob.arrayBuffer();
+    const inspection = await inspectGdtfPackage(buf, { fileName });
+    gdtfViewerModal.openInspection(inspection);
+  },
   async reloadAttributeDictionary() {
     try {
       await loadAttributeDictionary('./data/gdtf-attributes.json');
@@ -117,7 +124,14 @@ async function init() {
   bindTabs();
   bindPreviewControls();
   syncPreviewControlsFromProject();
+  syncDocumentTitle();
   window.addEventListener('beforeunload', flushDraftSave);
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      saveProjectJson();
+    }
+  });
 
   updateStepTabs();
   renderCurrentStep();
@@ -143,16 +157,7 @@ function bindHeaderControls() {
     showToast('サンプルプリセットを読み込みました');
   });
 
-  document.getElementById('btnSaveJson')?.addEventListener('click', () => {
-    const json = JSON.stringify(project, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${sanitizeArchiveFileNamePart(project.meta.name || 'project', 'project')}.gdtfmaker.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  document.getElementById('btnSaveJson')?.addEventListener('click', saveProjectJson);
 
   document.getElementById('inputLoadJson')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -295,7 +300,27 @@ function flushDraftSave() {
   }
 }
 
+function syncDocumentTitle() {
+  const name = String(project?.meta?.name || '').trim();
+  document.title = name ? `${name} - easy_GDTF_maker` : 'easy_GDTF_maker - 照明GDTF作成ツール';
+}
+
+function saveProjectJson() {
+  const json = JSON.stringify(project, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${sanitizeArchiveFileNamePart(project.meta.name || 'project', 'project')}.gdtfmaker.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast('プロジェクト JSON を保存しました');
+}
+
 function onProjectChanged(rebuild3D, { resetTarget = false } = {}) {
+  syncDocumentTitle();
   scheduleDraftSave();
   syncMovingControlsVisibility();
   refreshInspector();

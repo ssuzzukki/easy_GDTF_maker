@@ -1024,6 +1024,19 @@ export function runImportedGdtfChecks(parsed, options = {}) {
       }
     }
 
+    // Relations (Multiply / Override) 参照整合性チェック
+    for (const rel of mode.relations || []) {
+      if (rel.type !== 'Multiply' && rel.type !== 'Override') {
+        errors.push(`モード "${mode.name}" の Relation "${rel.name || ''}" の Type "${rel.type}" が不正です（Multiply / Override）`);
+      }
+      if (!rel.master || !doesModeMasterMatchChannel(rel.master, mode.channels)) {
+        warnings.push(`モード "${mode.name}" の Relation "${rel.name || ''}" の Master "${rel.master}" に対応するチャンネルが見つかりません`);
+      }
+      if (!rel.follower || !doesModeMasterMatchChannel(rel.follower, mode.channels)) {
+        warnings.push(`モード "${mode.name}" の Relation "${rel.name || ''}" の Follower "${rel.follower}" に対応する機能が見つかりません`);
+      }
+    }
+
     // 展開後 DMX オフセット重複＆512ch 超過チェック
     const usedSlots = new Map();
     for (const exp of mode.expandedChannels) {

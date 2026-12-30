@@ -760,6 +760,9 @@ function bindWheelEvents(container, project, actions) {
       project.wheels[idx].name = el.value;
       actions.onSoftChange();
     });
+    el.addEventListener('change', () => {
+      actions.rerenderCurrentStep();
+    });
   });
 
   container.querySelectorAll('[data-del-wheel]').forEach((btn) => {
@@ -941,6 +944,10 @@ function bindDmxEvents(container, project, activeMode, actions) {
 
   container.querySelector('#inputModeName')?.addEventListener('input', (e) => {
     activeMode.name = e.target.value;
+    const activeTabBtn = container.querySelector(`[data-select-mode="${activeModeIndex}"]`);
+    if (activeTabBtn) {
+      activeTabBtn.textContent = activeMode.name || `Mode${activeModeIndex + 1}`;
+    }
     actions.onSoftChange();
   });
 
