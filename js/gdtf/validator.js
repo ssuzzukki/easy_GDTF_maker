@@ -312,6 +312,11 @@ export function validateProject(project, totalVertexCount = 0) {
               `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の RealFade (${fn.realFade}) は 0 以上にしてください。`,
             );
           }
+          if (fn.realAcceleration != null && (!Number.isFinite(Number(fn.realAcceleration)) || Number(fn.realAcceleration) < 0)) {
+            errors.push(
+              `モード「${mode.name}」CH${start} の機能「${fn.name || fn.attribute}」の RealAcceleration (${fn.realAcceleration}) は 0 以上にしてください。`,
+            );
+          }
           const linkedWheel = fn.wheelId ? wheelMap.get(fn.wheelId) : null;
           if (fn.wheelId && !linkedWheel) {
             errors.push(`モード「${mode.name}」CH${start} が存在しないホイールを参照しています。`);
@@ -408,6 +413,20 @@ export function validateProject(project, totalVertexCount = 0) {
             );
           }
         }
+      }
+    }
+
+    // Relations (Multiply / Override) 整合性チェック
+    for (const rel of mode.relations || []) {
+      if (!rel.masterChannelId || !channelById.has(rel.masterChannelId)) {
+        errors.push(`モード「${mode.name}」の Relation「${rel.name || ''}」の Master チャンネルが見つかりません。`);
+      } else if (!rel.followerChannelId || !channelById.has(rel.followerChannelId)) {
+        errors.push(`モード「${mode.name}」の Relation「${rel.name || ''}」の Follower チャンネルが見つかりません。`);
+      } else if (rel.masterChannelId === rel.followerChannelId) {
+        errors.push(`モード「${mode.name}」の Relation「${rel.name || ''}」で同じチャンネルが Master/Follower に指定されています。`);
+      }
+      if (rel.type !== 'Multiply' && rel.type !== 'Override') {
+        errors.push(`モード「${mode.name}」の Relation「${rel.name || ''}」の Type (${rel.type}) が不正です。`);
       }
     }
 

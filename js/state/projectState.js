@@ -1071,6 +1071,14 @@ export function migrateProjectData(raw) {
   const sanitizedModes = rawModes.map((m, mIdx) => ({
     id: String(m?.id || `mode_${mIdx + 1}`),
     name: String(m?.name ?? `Mode${mIdx + 1}`),
+    description: String(m?.description || ''),
+    relations: (Array.isArray(m?.relations) ? m.relations : []).map((rel, rIdx) => ({
+      id: String(rel?.id || `rel_${mIdx}_${rIdx}`),
+      name: String(rel?.name ?? `Relation${rIdx + 1}`),
+      masterChannelId: String(rel?.masterChannelId || ''),
+      followerChannelId: String(rel?.followerChannelId || ''),
+      type: rel?.type === 'Override' ? 'Override' : 'Multiply',
+    })),
     channels: (Array.isArray(m?.channels) ? m.channels : []).map((ch, cIdx) => {
       const res = Number(ch?.resolution) === 2 ? 2 : 1;
       const maxDmx = prevVersion < 2 ? 255 : res === 2 ? 65535 : 255;
@@ -1093,6 +1101,7 @@ export function migrateProjectData(raw) {
           physicalFrom: toFiniteNumber(fn?.physicalFrom, 0),
           physicalTo: toFiniteNumber(fn?.physicalTo, 1),
           realFade: toFiniteNumber(fn?.realFade, 0, 0),
+          realAcceleration: toFiniteNumber(fn?.realAcceleration, 0, 0),
           originalAttribute: String(fn?.originalAttribute || ''),
           wheelId: String(fn?.wheelId || ''),
           autoSplitWheel: Boolean(fn?.autoSplitWheel),
@@ -1338,6 +1347,11 @@ export function parseProjectJson(jsonText) {
 export function removeChannelFromMode(mode, channelId) {
   if (!mode || !Array.isArray(mode.channels) || !channelId) return;
   mode.channels = mode.channels.filter((c) => c.id !== channelId);
+  if (Array.isArray(mode.relations)) {
+    mode.relations = mode.relations.filter(
+      (r) => r.masterChannelId !== channelId && r.followerChannelId !== channelId,
+    );
+  }
   for (const ch of mode.channels) {
     for (const fn of ch.functions || []) {
       if (fn.modeMasterChannelId === channelId) {

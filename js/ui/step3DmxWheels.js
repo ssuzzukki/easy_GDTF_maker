@@ -129,9 +129,12 @@ export function renderStep3(container, project, actions) {
         `,
           )
           .join('')}
-        <span style="margin-left: auto; display: inline-flex; gap: 6px; align-items: center;">
+        <span style="margin-left: auto; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;">
           <label class="inline-label">モード名:
             <input type="text" id="inputModeName" value="${escapeXml(activeMode.name)}" style="width: 120px;" />
+          </label>
+          <label class="inline-label">説明:
+            <input type="text" id="inputModeDesc" value="${escapeXml(activeMode.description || '')}" placeholder="任意" style="width: 140px;" />
           </label>
           ${
             project.dmxModes.length > 1
@@ -177,6 +180,7 @@ export function renderStep3(container, project, actions) {
       <div id="channelListHost">
         ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel, isCustom }, project)}
       </div>
+      ${renderRelationsSectionHtml(activeMode)}
     </div>
 
     <div class="step-footer">
@@ -384,7 +388,10 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
               `
               }
             </div>
-            <div style="display: flex; gap: 4px;">
+            <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:up" title="1つ前へ移動">↑</button>
+              <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:down" title="1つ後ろへ移動">↓</button>
+              <button type="button" class="btn btn-sm" data-dup-ch="${ch.id}" title="このチャンネルを末尾に複製">複製</button>
               ${
                 isReserved
                   ? `<button type="button" class="btn btn-sm" data-toggle-reserved="${ch.id}:enable">機能を設定する</button>`
@@ -608,16 +615,19 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
       `
           : ''
       }
-      <details ${(fn.realFade > 0 || fn.originalAttribute) ? 'open' : ''} style="margin-top: 4px; font-size: 11px;">
+      <details ${(fn.realFade > 0 || fn.realAcceleration > 0 || fn.originalAttribute) ? 'open' : ''} style="margin-top: 4px; font-size: 11px;">
         <summary style="cursor: pointer; color: var(--text-muted);">
-          詳細設定 (RealFade / OriginalAttribute)
+          詳細設定 (RealFade / RealAcceleration / OriginalAttribute)
         </summary>
         <div style="margin-top: 5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           <label class="inline-label" title="最小値から最大値までの実時間 [秒]（0 で省略）">RealFade [s]:
             <input type="number" min="0" step="0.1" data-fn-realfade="${ch.id}:${fn.id}" value="${fn.realFade ?? 0}" style="width: 68px;" />
           </label>
+          <label class="inline-label" title="停止から最高速度までの加速時間 [秒]（0 で省略）">RealAccel [s]:
+            <input type="number" min="0" step="0.1" data-fn-realaccel="${ch.id}:${fn.id}" value="${fn.realAcceleration ?? 0}" style="width: 68px;" />
+          </label>
           <label class="inline-label" title="メーカー取説上の元の機能名（任意）">OriginalAttribute:
-            <input type="text" data-fn-origattr="${ch.id}:${fn.id}" value="${escapeXml(fn.originalAttribute || '')}" placeholder="例: Pan Fine / Color Macro" style="width: 170px;" />
+            <input type="text" data-fn-origattr="${ch.id}:${fn.id}" value="${escapeXml(fn.originalAttribute || '')}" placeholder="例: Pan Fine / Color Macro" style="width: 160px;" />
           </label>
         </div>
       </details>
@@ -934,6 +944,11 @@ function bindDmxEvents(container, project, activeMode, actions) {
     actions.onSoftChange();
   });
 
+  container.querySelector('#inputModeDesc')?.addEventListener('input', (e) => {
+    activeMode.description = e.target.value;
+    actions.onSoftChange();
+  });
+
   container.querySelector('#btnDeleteMode')?.addEventListener('click', () => {
     if (project.dmxModes.length <= 1) return;
     project.dmxModes.splice(activeModeIndex, 1);
@@ -1193,6 +1208,53 @@ function bindDmxEvents(container, project, activeMode, actions) {
     });
   });
 
+  container.querySelectorAll('[data-move-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [id, dir] = btn.getAttribute('data-move-ch').split(':');
+      const sorted = [...(activeMode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
+      const idx = sorted.findIndex((c) => c.id === id);
+      if (idx === -1) return;
+      const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= sorted.length) return;
+      const tmp = sorted[idx];
+      sorted[idx] = sorted[targetIdx];
+      sorted[targetIdx] = tmp;
+      const baseAddr = Math.max(1, sorted.reduce((min, c) => Math.min(min, Number(c.offset) || 1), 1));
+      let nextAddr = baseAddr;
+      for (const ch of sorted) {
+        ch.offset = nextAddr;
+        nextAddr += ch.resolution === 2 ? 2 : 1;
+      }
+      activeMode.channels = sorted;
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  container.querySelectorAll('[data-dup-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-dup-ch');
+      const src = findCh(id);
+      if (!src) return;
+      const nextOffset = getNextFreeOffset(activeMode.channels);
+      const stamp = Date.now().toString(36);
+      const clone = {
+        ...src,
+        id: `ch_${stamp}_${Math.random().toString(36).slice(2, 5)}`,
+        offset: nextOffset,
+        functions: (src.functions || []).map((fn, idx) => ({
+          ...fn,
+          id: `cf_${stamp}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+          channelSets: (fn.channelSets || []).map((cs) => ({ ...cs })),
+        })),
+      };
+      activeMode.channels.push(clone);
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+      actions.showToast(`CH ${nextOffset} にチャンネルを複製しました`);
+    });
+  });
+
   container.querySelectorAll('[data-del-ch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-del-ch');
@@ -1342,6 +1404,17 @@ function bindDmxEvents(container, project, activeMode, actions) {
       const fn = findFn(chId, fnId);
       if (fn) {
         fn.realFade = Math.max(0, Number(el.value) || 0);
+        actions.onSoftChange();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-fn-realaccel]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const [chId, fnId] = el.getAttribute('data-fn-realaccel').split(':');
+      const fn = findFn(chId, fnId);
+      if (fn) {
+        fn.realAcceleration = Math.max(0, Number(el.value) || 0);
         actions.onSoftChange();
       }
     });
@@ -1601,6 +1674,116 @@ function bindDmxEvents(container, project, activeMode, actions) {
       }
     });
   });
+
+  // Relations (Multiply / Override)
+  if (!Array.isArray(activeMode.relations)) activeMode.relations = [];
+  container.querySelector('#btnAddRelation')?.addEventListener('click', () => {
+    const sorted = [...(activeMode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
+    if (sorted.length < 2) {
+      actions.showToast('Relation を作るにはチャンネルが 2 つ以上必要です');
+      return;
+    }
+    activeMode.relations.push({
+      id: `rel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      name: `Relation${activeMode.relations.length + 1}`,
+      masterChannelId: sorted[0].id,
+      followerChannelId: sorted[1].id,
+      type: 'Multiply',
+    });
+    actions.onSoftChange();
+    actions.rerenderCurrentStep();
+  });
+
+  container.querySelectorAll('[data-del-rel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const relId = btn.getAttribute('data-del-rel');
+      activeMode.relations = (activeMode.relations || []).filter((r) => r.id !== relId);
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+    });
+  });
+
+  const findRel = (id) => (activeMode.relations || []).find((r) => r.id === id);
+  container.querySelectorAll('[data-rel-name]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const r = findRel(el.getAttribute('data-rel-name'));
+      if (r) {
+        r.name = el.value;
+        actions.onSoftChange();
+      }
+    });
+  });
+  container.querySelectorAll('[data-rel-master]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const r = findRel(sel.getAttribute('data-rel-master'));
+      if (r) {
+        r.masterChannelId = sel.value;
+        actions.onSoftChange();
+      }
+    });
+  });
+  container.querySelectorAll('[data-rel-follower]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const r = findRel(sel.getAttribute('data-rel-follower'));
+      if (r) {
+        r.followerChannelId = sel.value;
+        actions.onSoftChange();
+      }
+    });
+  });
+  container.querySelectorAll('[data-rel-type]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const r = findRel(sel.getAttribute('data-rel-type'));
+      if (r) {
+        r.type = sel.value === 'Override' ? 'Override' : 'Multiply';
+        actions.onSoftChange();
+      }
+    });
+  });
+}
+
+function renderRelationsSectionHtml(activeMode) {
+  const relations = Array.isArray(activeMode?.relations) ? activeMode.relations : [];
+  const sortedChs = [...(activeMode?.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
+  const chOptions = (selectedId) =>
+    sortedChs
+      .map((c) => {
+        const attr = [...(c.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0))[0]?.attribute || 'Func';
+        return `<option value="${escapeXml(c.id)}" ${c.id === selectedId ? 'selected' : ''}>CH${c.offset} (${escapeXml(attr)})</option>`;
+      })
+      .join('');
+
+  return `
+    <details ${relations.length > 0 ? 'open' : ''} style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
+      <summary style="cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text);">
+        高度な連動: Relations (Multiply / Override) — ${relations.length} 件
+      </summary>
+      <p class="hint-text" style="margin-top: 6px;">Master チャンネルの値で Follower 機能を乗算（Multiply）または上書き（Override）します。</p>
+      <div style="margin-bottom: 6px;">
+        <button type="button" class="btn btn-sm" id="btnAddRelation">+ Relation 追加</button>
+      </div>
+      ${relations
+        .map(
+          (rel) => `
+        <div class="channelset-row">
+          <input type="text" data-rel-name="${escapeXml(rel.id)}" value="${escapeXml(rel.name || '')}" placeholder="Relation名" style="width: 120px;" />
+          <label class="inline-label">Master:
+            <select data-rel-master="${escapeXml(rel.id)}" class="select-compact">${chOptions(rel.masterChannelId)}</select>
+          </label>
+          <label class="inline-label">Follower:
+            <select data-rel-follower="${escapeXml(rel.id)}" class="select-compact">${chOptions(rel.followerChannelId)}</select>
+          </label>
+          <select data-rel-type="${escapeXml(rel.id)}" class="select-compact">
+            <option value="Multiply" ${rel.type !== 'Override' ? 'selected' : ''}>Multiply</option>
+            <option value="Override" ${rel.type === 'Override' ? 'selected' : ''}>Override</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-danger" data-del-rel="${escapeXml(rel.id)}" title="削除">×</button>
+        </div>
+      `,
+        )
+        .join('')}
+    </details>
+  `;
 }
 
 function renderAttrSearchResults(container, project, activeMode, actions) {

@@ -1786,3 +1786,35 @@ test('importer flags duplicate Model, Wheel, Emitter, DMXMode, and ChannelFuncti
   assert.ok(res.errors.some((e) => e.includes('DMXMode 名が重複')));
   assert.ok(res.errors.some((e) => e.includes('ChannelFunction 名が重複')));
 });
+
+test('DMXMode Description, RealAcceleration, Relations (Multiply/Override), and dangling relation cleanup', () => {
+  const p = createDefaultProject('static_par');
+  const mode = p.dmxModes[0];
+  mode.description = 'Standard 4ch RGBD';
+  const chDim = mode.channels.find((c) => c.offset === 1);
+  const chRed = mode.channels.find((c) => c.offset === 2);
+  chDim.functions[0].realAcceleration = 0.35;
+  mode.relations = [
+    { id: 'r1', name: 'DimRed', masterChannelId: chDim.id, followerChannelId: chRed.id, type: 'Multiply' },
+  ];
+
+  const vOk = validateProject(p, 100);
+  assert.equal(vOk.isValid, true);
+
+  const { xml } = buildGdtfDescriptionXml(p);
+  assert.ok(xml.includes('Description="Standard 4ch RGBD"'));
+  assert.ok(xml.includes('RealAcceleration="0.35"'));
+  assert.ok(xml.includes('<Relation Name="DimRed" Master="Beam_Dimmer" Follower="Beam_ColorAdd_R.ColorAdd_R.ColorAdd_R" Type="Multiply" />'));
+
+  // 自己参照 Relation と負の RealAcceleration はエラー
+  chDim.functions[0].realAcceleration = -0.2;
+  mode.relations.push({ id: 'r2', name: 'SelfRel', masterChannelId: chDim.id, followerChannelId: chDim.id, type: 'Override' });
+  const vBad = validateProject(p, 100);
+  assert.equal(vBad.isValid, false);
+  assert.ok(vBad.errors.some((e) => e.includes('RealAcceleration')));
+  assert.ok(vBad.errors.some((e) => e.includes('SelfRel')));
+
+  // チャンネル削除で参照 Relation も自動削除されること
+  removeChannelFromMode(mode, chDim.id);
+  assert.equal(mode.relations.length, 0);
+});

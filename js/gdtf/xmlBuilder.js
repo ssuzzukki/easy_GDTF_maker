@@ -314,8 +314,13 @@ export function buildGdtfDescriptionXml(project, options = {}) {
       }
       modeResolved.set(ch, targetGeom);
       if (ch.id) {
+        const usedCfNamesForInitial = new Set();
+        const firstFuncSafeName = sortedFuncs.length
+          ? makeUniqueName(sortedFuncs[0].name || `${sortedFuncs[0].attribute || 'Func'}_1`, usedCfNamesForInitial)
+          : '';
         masterMap.set(ch.id, {
           dmxChannelName: `${targetGeom}_${rawAttr}`,
+          initialFunctionPath: firstFuncSafeName ? `${targetGeom}_${rawAttr}.${rawAttr}.${firstFuncSafeName}` : '',
           byteCount: ch.resolution === 2 ? 2 : 1,
         });
       }
@@ -628,7 +633,9 @@ export function buildGdtfDescriptionXml(project, options = {}) {
   for (const mode of project.dmxModes || []) {
     const safeModeName = makeUniqueName(mode.name || 'Mode', usedModeNames);
     const modeRootGeom = isPixel ? modeGroupMap.get(mode)?.rootGeomName || geomNames.root : geomNames.root;
-    lines.push(`      <DMXMode Name="${escapeXml(safeModeName)}" Geometry="${escapeXml(modeRootGeom)}">`);
+    const modeDesc = String(mode.description || '').trim();
+    const modeDescAttr = modeDesc ? ` Description="${escapeXml(modeDesc)}"` : '';
+    lines.push(`      <DMXMode Name="${escapeXml(safeModeName)}"${modeDescAttr} Geometry="${escapeXml(modeRootGeom)}">`);
     lines.push('        <DMXChannels>');
 
     // 共通チャンネル / 通常チャンネルを DMX オフセット昇順で出力
@@ -691,7 +698,27 @@ export function buildGdtfDescriptionXml(project, options = {}) {
     }
 
     lines.push('        </DMXChannels>');
-    lines.push('        <Relations />');
+    const rawRelations = Array.isArray(mode.relations) ? mode.relations : [];
+    const emittedRelations = [];
+    const usedRelNames = new Set();
+    for (const rel of rawRelations) {
+      if (!rel?.masterChannelId || !rel?.followerChannelId || rel.masterChannelId === rel.followerChannelId) continue;
+      const masterInfo = masterMap.get(rel.masterChannelId);
+      const followerInfo = masterMap.get(rel.followerChannelId);
+      if (!masterInfo || !followerInfo || !followerInfo.initialFunctionPath) continue;
+      const relName = makeUniqueName(rel.name || `${masterInfo.dmxChannelName}_to_${followerInfo.dmxChannelName}`, usedRelNames);
+      const relType = rel.type === 'Override' ? 'Override' : 'Multiply';
+      emittedRelations.push(
+        `          <Relation Name="${escapeXml(relName)}" Master="${escapeXml(masterInfo.dmxChannelName)}" Follower="${escapeXml(followerInfo.initialFunctionPath)}" Type="${relType}" />`,
+      );
+    }
+    if (emittedRelations.length > 0) {
+      lines.push('        <Relations>');
+      for (const rLine of emittedRelations) lines.push(rLine);
+      lines.push('        </Relations>');
+    } else {
+      lines.push('        <Relations />');
+    }
     lines.push('      </DMXMode>');
   }
   lines.push('    </DMXModes>');
@@ -779,12 +806,14 @@ function emitDmxChannelXml(lines, ch, targetGeom, startOffset, wheelMap, emitter
     const originalAttrStr = origAttr ? ` OriginalAttribute="${escapeXml(origAttr)}"` : '';
     const realFadeNum = Number(fn.realFade);
     const realFadeAttr = Number.isFinite(realFadeNum) && realFadeNum > 0 ? ` RealFade="${formatFloat(realFadeNum, 3)}"` : '';
+    const realAccelNum = Number(fn.realAcceleration);
+    const realAccelAttr = Number.isFinite(realAccelNum) && realAccelNum > 0 ? ` RealAcceleration="${formatFloat(realAccelNum, 3)}"` : '';
     const channelSets = buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel);
     const openTag =
       `              <ChannelFunction Name="${escapeXml(fn.safeName)}" Attribute="${escapeXml(attrName)}"${originalAttrStr} ` +
       `DMXFrom="${dmxFromStr}" Default="${defaultStr}" ` +
       `PhysicalFrom="${formatFloat(fn.physicalFrom ?? 0, 3)}" PhysicalTo="${formatFloat(fn.physicalTo ?? 1, 3)}"` +
-      `${realFadeAttr}${emitterAttr}${wheelAttr}${modeMasterAttr}>`;
+      `${realFadeAttr}${realAccelAttr}${emitterAttr}${wheelAttr}${modeMasterAttr}>`;
 
     if (channelSets.length === 0) {
       lines.push(openTag.replace(/>$/, ' />'));
