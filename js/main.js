@@ -17,6 +17,7 @@ import {
   resolveEffectiveGeometryRole,
 } from './gdtf/modelBuilder.js';
 import { escapeXml, sanitizeArchiveFileNamePart } from './gdtf/sanitize.js';
+import { validateProject } from './gdtf/validator.js';
 import {
   createDefaultProject,
   createSamplePreset,
@@ -362,7 +363,21 @@ function refreshInspector() {
   if (!inspectorBodyEl) return;
   if (currentInspector === 'xml') {
     const { xml } = buildGdtfDescriptionXml(project);
-    inspectorBodyEl.innerHTML = `<pre class="xml-pre">${escapeXml(xml)}</pre>`;
+    inspectorBodyEl.innerHTML = `
+      <div class="inspector-toolbar">
+        <span class="hint-text" style="margin: 0;">GDTF 1.2 description.xml（リアルタイム生成）</span>
+        <button type="button" class="btn btn-sm" id="btnCopyInspectorXml">XMLをコピー</button>
+      </div>
+      <pre class="xml-pre">${escapeXml(xml)}</pre>
+    `;
+    inspectorBodyEl.querySelector('#btnCopyInspectorXml')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(xml);
+        showToast('description.xml をクリップボードにコピーしました');
+      } catch {
+        showToast('コピーに失敗しました（ブラウザ権限をご確認ください）');
+      }
+    });
     return;
   }
 
@@ -372,6 +387,14 @@ function refreshInspector() {
     inspectorBodyEl.innerHTML = '<p class="hint-text">DMX モードがありません</p>';
     return;
   }
+
+  const valRes = validateProject(project, totalVertexCount);
+  const statusBadge =
+    valRes.errors.length > 0
+      ? `<span class="badge badge-danger">エラー ${valRes.errors.length}</span>`
+      : valRes.warnings.length > 0
+        ? `<span class="badge warn">注意 ${valRes.warnings.length}</span>`
+        : '<span class="badge badge-ok">問題なし</span>';
 
   const modeIdx = Math.min(getActiveModeIndex(), Math.max(0, modes.length - 1));
   const mode = modes[modeIdx];
@@ -394,10 +417,10 @@ function refreshInspector() {
         : resolveEffectiveGeometryRole(project, ch.geometryRole);
       return `
         <tr>
-          <td class="mono">${chLabel}</td>
+          <td class="mono num-cell">${chLabel}</td>
           <td class="mono">${escapeXml(roleLabel)}</td>
           <td>${escapeXml(fnSummary)}</td>
-          <td class="mono">${sortedFuncs[0]?.defaultVal ?? 0}</td>
+          <td class="mono num-cell">${sortedFuncs[0]?.defaultVal ?? 0}</td>
         </tr>
       `;
     })
@@ -411,20 +434,23 @@ function refreshInspector() {
   }
 
   inspectorBodyEl.innerHTML = `
-    <div style="margin-bottom: 6px; font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;">
-      <span>モード:</span>
-      <select id="inspectorModeSelect" class="select-compact">
-        ${modes.map((m, i) => `<option value="${i}" ${i === modeIdx ? 'selected' : ''}>${escapeXml(m.name || `Mode${i + 1}`)}</option>`).join('')}
-      </select>
-      <span>（全 ${modes.length} モード）</span>
+    <div class="inspector-toolbar">
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <span style="font-size: 11px; color: var(--text-muted);">モード:</span>
+        <select id="inspectorModeSelect" class="select-compact">
+          ${modes.map((m, i) => `<option value="${i}" ${i === modeIdx ? 'selected' : ''}>${escapeXml(m.name || `Mode${i + 1}`)}</option>`).join('')}
+        </select>
+        <span style="font-size: 11px; color: var(--text-muted);">（全 ${modes.length}）</span>
+      </div>
+      ${statusBadge}
     </div>
     <table class="data-table">
       <thead>
         <tr>
-          <th style="width: 56px;">CH</th>
-          <th style="width: 72px;">部位</th>
+          <th style="width: 58px; text-align: right;">CH</th>
+          <th style="width: 78px;">部位</th>
           <th>属性 / 機能</th>
-          <th style="width: 60px;">Def</th>
+          <th style="width: 56px; text-align: right;">Def</th>
         </tr>
       </thead>
       <tbody>${rows || '<tr><td colspan="4">未設定</td></tr>'}</tbody>

@@ -844,11 +844,11 @@ function renderCustomNodeCard(resolved, depth, allNodes) {
   const matchedPreset = matchDirectionPreset(n.rotationDeg);
   const showCustomAngle = matchedPreset === 'custom' || customAngleOpenIds.has(n.id);
   const dirPreset = showCustomAngle ? 'custom' : matchedPreset;
-  const indentPx = Math.min(36, depth * 14);
-  const borderAccent = depth > 0 ? 'border-left: 3px solid var(--border-strong);' : '';
+  const indentPx = Math.min(42, depth * 16);
+  const depthClass = depth > 0 ? 'custom-node-card is-child' : 'custom-node-card';
 
   return `
-    <div class="section-box" style="margin-left: ${indentPx}px; ${borderAccent}">
+    <div class="section-box ${depthClass}" style="margin-left: ${indentPx}px;">
       <h2 class="section-title">
         <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
           <span class="badge">${typeLabel}</span>

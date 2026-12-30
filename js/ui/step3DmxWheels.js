@@ -163,11 +163,16 @@ export function renderStep3(container, project, actions) {
       </div>
 
       <!-- チャンネル一覧 -->
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
         <span class="field-label">チャンネル割り当て一覧</span>
-        <button type="button" class="btn btn-sm" id="btnFillGapChannels" title="間の抜けている ch 番号を未使用(NoFeature)として埋めます">
-          空きchを未使用(NoFeature)で埋める
-        </button>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-sm" id="btnCompactOffsets" title="現在の並び順で CH 1 から隙間なく連番に詰め直します">
+            CH 1から連番詰め直し
+          </button>
+          <button type="button" class="btn btn-sm" id="btnFillGapChannels" title="間の抜けている ch 番号を未使用(NoFeature)として埋めます">
+            空きchを未使用(NoFeature)で埋める
+          </button>
+        </div>
       </div>
       <div id="channelListHost">
         ${renderChannelsHtml(activeMode.channels || [], project.wheels || [], { isMoving, hasTilt, isPixel, isCustom }, project)}
@@ -639,7 +644,7 @@ function renderManualSlotSets(chId, fn, wheel, maxDmx = 255, showPhysical = fals
                 : `<span class="badge" style="min-width: 28px; text-align: center;">${matchedInfo ? (matchedInfo.isOpen ? 'Open' : `#${slotIdx}`) : '-'}</span>`
               : `<span style="display: inline-block; width: 18px; height: 18px; border: 1px solid var(--border); background: ${escapeXml(matchedInfo?.colorHex || '#ffffff')};"></span>`;
           return `
-          <div style="background: var(--input-bg); padding: 4px 6px; border: 1px solid var(--border); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <div class="channelset-row">
             ${previewBadge}
             <select data-cs-slot="${chId}:${fn.id}:${idx}" class="select-compact" style="min-width: 155px; flex: 1;">
               <option value="">-- スロット指定なし (${escapeXml(cs.name || `区間${idx + 1}`)}) --</option>
@@ -679,7 +684,7 @@ function renderGenericChannelSets(chId, fn, maxDmx = 255) {
       ${sets
         .map(
           (cs, idx) => `
-        <div style="background: var(--input-bg); padding: 4px 6px; border: 1px solid var(--border); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <div class="channelset-row">
           <input type="text" data-cs-name="${chId}:${fn.id}:${idx}" value="${escapeXml(cs.name || '')}" placeholder="名称 (例: CW / Stop)" style="width: 110px;" />
           <label class="inline-label">DMX:
             <input type="number" min="0" max="${maxDmx}" data-cs-from="${chId}:${fn.id}:${idx}" value="${cs.dmxFrom ?? 0}" style="width: 58px;" />
@@ -1083,6 +1088,31 @@ function bindDmxEvents(container, project, activeMode, actions) {
         actions.onSoftChange();
       }
     });
+  });
+
+  container.querySelector('#btnCompactOffsets')?.addEventListener('click', () => {
+    const sorted = [...(activeMode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
+    if (sorted.length === 0) {
+      actions.showToast('チャンネルがありません');
+      return;
+    }
+    let nextAddr = 1;
+    let changed = 0;
+    for (const ch of sorted) {
+      if (ch.offset !== nextAddr) {
+        ch.offset = nextAddr;
+        changed += 1;
+      }
+      nextAddr += ch.resolution === 2 ? 2 : 1;
+    }
+    activeMode.channels = sorted;
+    if (changed > 0) {
+      actions.onSoftChange();
+      actions.rerenderCurrentStep();
+      actions.showToast(`CH 1 から ${nextAddr - 1} まで連番で詰め直しました`);
+    } else {
+      actions.showToast('すでに CH 1 から隙間なく並んでいます');
+    }
   });
 
   container.querySelector('#btnFillGapChannels')?.addEventListener('click', () => {

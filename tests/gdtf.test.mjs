@@ -1735,3 +1735,54 @@ test('importer flags out-of-order PhysicalDescriptions, invalid Revision Date, a
   assert.ok(res.warnings.some((w) => w.includes('Revision Date')));
   assert.ok(res.warnings.some((w) => w.includes('Emitter "NoColorOrWl"')));
 });
+
+test('importer flags duplicate Model, Wheel, Emitter, DMXMode, and ChannelFunction names (gdtf.xsd xs:unique)', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="DupUnique" Manufacturer="Test" FixtureTypeID="00000000-0000-4000-8000-000000000002">
+    <AttributeDefinitions>
+      <ActivationGroups />
+      <FeatureGroups><FeatureGroup Name="Dimmer" Pretty="Dimmer"><Feature Name="Dimmer" /></FeatureGroup></FeatureGroups>
+      <Attributes><Attribute Name="Dimmer" Pretty="Dimmer" Feature="Dimmer.Dimmer" /></Attributes>
+    </AttributeDefinitions>
+    <Wheels>
+      <Wheel Name="W1" />
+      <Wheel Name="W1" />
+    </Wheels>
+    <PhysicalDescriptions>
+      <ColorSpace Mode="sRGB" Name="Default" />
+      <Filters />
+      <Emitters>
+        <Emitter Name="Red" Color="0.64,0.33,21.26" />
+        <Emitter Name="Red" Color="0.64,0.33,21.26" />
+      </Emitters>
+    </PhysicalDescriptions>
+    <Models>
+      <Model Name="Body" Length="0.2" Width="0.2" Height="0.2" PrimitiveType="Cube" />
+      <Model Name="Body" Length="0.2" Width="0.2" Height="0.2" PrimitiveType="Cube" />
+    </Models>
+    <Geometries><Geometry Name="Body" Model="Body" /></Geometries>
+    <DMXModes>
+      <DMXMode Name="M1" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel Offset="1" Geometry="Body">
+            <LogicalChannel Attribute="Dimmer">
+              <ChannelFunction Name="DupFn" Attribute="Dimmer" DMXFrom="0/1" Default="0/1" />
+              <ChannelFunction Name="DupFn" Attribute="Dimmer" DMXFrom="128/1" Default="128/1" />
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+      <DMXMode Name="M1" Geometry="Body"><DMXChannels /></DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>`;
+  const parsed = parseGdtfDescriptionXml(xml);
+  const res = runImportedGdtfChecks(parsed);
+  assert.equal(res.isValid, false);
+  assert.ok(res.errors.some((e) => e.includes('Model 名が重複')));
+  assert.ok(res.errors.some((e) => e.includes('Wheel 名が重複')));
+  assert.ok(res.errors.some((e) => e.includes('Emitter 名が重複')));
+  assert.ok(res.errors.some((e) => e.includes('DMXMode 名が重複')));
+  assert.ok(res.errors.some((e) => e.includes('ChannelFunction 名が重複')));
+});

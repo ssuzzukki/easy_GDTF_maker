@@ -681,6 +681,38 @@ input[type="color"] {
   color: var(--warn);
 }
 
+.inspector-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.num-cell {
+  text-align: right;
+}
+
+.channelset-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 4px;
+  border-bottom: 1px solid #252932;
+  background: transparent;
+}
+
+.channelset-row:last-child {
+  border-bottom: none;
+}
+
+.custom-node-card.is-child {
+  border-left: 2px solid var(--border-strong);
+  padding-left: 12px;
+}
+
 .attr-search-results {
   max-height: 180px;
   overflow-y: auto;

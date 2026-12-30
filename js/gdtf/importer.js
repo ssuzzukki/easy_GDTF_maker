@@ -891,6 +891,38 @@ export function runImportedGdtfChecks(parsed, options = {}) {
     errors.push(`Geometry 名が重複しています: ${[...new Set(parsed.duplicateGeometryNames)].join(', ')}`);
   }
 
+  // XSD xs:unique 名前の重複チェック（Model / Wheel / Emitter / DMXMode / LogicalChannel内 ChannelFunction）
+  const findDuplicates = (names) => {
+    const seen = new Set();
+    const dups = new Set();
+    for (const n of names) {
+      if (!n) continue;
+      if (seen.has(n)) dups.add(n);
+      else seen.add(n);
+    }
+    return [...dups];
+  };
+  const dupModels = findDuplicates(parsed.models.map((m) => m.name));
+  if (dupModels.length > 0) errors.push(`Model 名が重複しています: ${dupModels.join(', ')}`);
+  const dupWheels = findDuplicates(parsed.wheels.map((w) => w.name));
+  if (dupWheels.length > 0) errors.push(`Wheel 名が重複しています: ${dupWheels.join(', ')}`);
+  const dupEmitters = findDuplicates((parsed.physicalDescriptions?.emitters || []).map((e) => e.name));
+  if (dupEmitters.length > 0) errors.push(`Emitter 名が重複しています: ${dupEmitters.join(', ')}`);
+  const dupModes = findDuplicates(parsed.dmxModes.map((m) => m.name));
+  if (dupModes.length > 0) errors.push(`DMXMode 名が重複しています: ${dupModes.join(', ')}`);
+  for (const mode of parsed.dmxModes) {
+    for (const ch of mode.channels) {
+      for (const lc of ch.logicalChannels || []) {
+        const dupFns = findDuplicates((lc.functions || []).map((f) => f.name));
+        if (dupFns.length > 0) {
+          errors.push(
+            `モード "${mode.name}" の LogicalChannel "${lc.attribute}" 内で ChannelFunction 名が重複しています: ${dupFns.join(', ')}`,
+          );
+        }
+      }
+    }
+  }
+
   // 主要標準属性が Control.Control へ退化していないか確認
   const CORE_NON_CONTROL_ATTRS = new Set([
     'Dimmer',
