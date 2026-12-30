@@ -1,20 +1,22 @@
-/* 実用ツール向けのシンプル＆高視認性フラットUI（角丸最小限） */
+/* 照明卓・ハードウェア計器盤ベースの精密インダストリアル UI（脱・カード入れ子＆高視認性） */
 :root {
-  --bg: #16181c;
-  --panel: #1f2228;
-  --panel-alt: #262a32;
-  --input-bg: #131519;
-  --border: #383e4a;
-  --border-strong: #4e5666;
-  --text: #e6e9ef;
-  --text-muted: #9aa3b2;
-  --accent: #3b82f6;
-  --accent-hover: #2563eb;
-  --danger: #dc4c4c;
-  --warn: #d49428;
-  --ok: #2fa36b;
-  --font-sans: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
-  --font-mono: "Consolas", "Cascadia Mono", monospace;
+  --bg: #131518;
+  --panel: #191c21;
+  --panel-alt: #20242b;
+  --input-bg: #0f1114;
+  --border: #2c313a;
+  --border-strong: #434a57;
+  --text: #eef0f4;
+  --text-muted: #a2aab8;
+  --accent: #e59b2e;
+  --accent-hover: #f0aa42;
+  --accent-ink: #14110b;
+  --accent-soft: #262015;
+  --danger: #e05252;
+  --warn: #e0a334;
+  --ok: #34b375;
+  --font-sans: "BIZ UDPGothic", "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
 }
 
 * {
@@ -30,7 +32,7 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.55;
 }
 
 body {
@@ -103,21 +105,38 @@ body {
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .btn:hover {
-  background: #303540;
+  background: #2b303a;
+  border-color: #586171;
+}
+
+.btn:focus-visible,
+.step-tab:focus-visible,
+.template-card:focus-visible,
+.inspector-tab:focus-visible,
+.gdtf-modal-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
-  font-weight: 600;
+  color: var(--accent-ink);
+  font-weight: 700;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn-danger {
@@ -147,12 +166,18 @@ textarea {
   font-family: inherit;
 }
 
+input[type="number"] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 input[type="text"]:focus,
 input[type="number"]:focus,
 select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 input[type="color"] {
@@ -226,31 +251,40 @@ input[type="color"] {
   padding: 14px 16px 28px;
 }
 
-/* セクション・フォーム */
+/* セクション・フォーム（外枠を削り、余白と細罫線で整理） */
 .section-box {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 2px;
-  padding: 12px;
-  margin-bottom: 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 4px 0 18px;
+  margin-bottom: 16px;
+}
+
+.section-box:last-of-type {
+  border-bottom: none;
 }
 
 .section-title {
   margin: 0 0 10px;
   font-size: 13px;
   font-weight: 700;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  letter-spacing: 0.01em;
+  color: var(--text);
+  padding-bottom: 0;
+  border-bottom: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .hint-text {
   color: var(--text-muted);
-  font-size: 11px;
-  margin: 4px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  margin: 4px 0 10px;
 }
 
 .form-grid {
@@ -314,7 +348,8 @@ input[type="color"] {
 
 .template-card.selected {
   border-color: var(--accent);
-  background: #1a2436;
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .template-card-title {
@@ -366,12 +401,12 @@ input[type="color"] {
   font-size: 11px;
 }
 
-/* DMX チャンネル項目 */
+/* DMX チャンネル項目（入れ子罫線を減らしてスキャンしやすく） */
 .dmx-channel-card {
   border: 1px solid var(--border);
-  background: var(--input-bg);
+  background: var(--panel);
   border-radius: 2px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .dmx-channel-head {
@@ -379,31 +414,53 @@ input[type="color"] {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 7px 10px;
   background: var(--panel-alt);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
 
+.dmx-channel-subhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px;
+  border-bottom: 1px solid #252932;
+  background: #1b1e24;
+  flex-wrap: wrap;
+}
+
 .dmx-channel-body {
-  padding: 8px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .func-row {
-  border: 1px solid var(--border);
-  background: var(--panel);
-  padding: 7px;
-  border-radius: 2px;
+  border: none;
+  border-bottom: 1px solid #252932;
+  background: transparent;
+  padding: 6px 0 8px;
+  border-radius: 0;
+}
+
+.func-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .func-row-grid {
   display: grid;
-  grid-template-columns: 1.3fr 1.2fr 64px 64px 72px 72px 72px auto;
+  grid-template-columns: minmax(110px, 1.3fr) minmax(100px, 1.2fr) 64px 64px 68px 68px 62px auto;
   gap: 6px;
   align-items: end;
+}
+
+@media (max-width: 1280px) {
+  .func-row-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .wheel-slot-row {
@@ -741,8 +798,17 @@ input[type="color"] {
 
 .alert-info {
   border-color: var(--accent);
-  background: #172336;
-  color: #b7d3ff;
+  background: var(--accent-soft);
+  color: #f4d399;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 .viewer-grid-2 {

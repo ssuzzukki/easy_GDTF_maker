@@ -1596,3 +1596,120 @@ test('spec-driven enhancements: OperatingTemperature, CRI, RealFade, OriginalAtt
   const { xml: nanCriXml } = buildGdtfDescriptionXml(p);
   assert.ok(nanCriXml.includes('ColorRenderingIndex="80"'));
 });
+
+test('GDTF 1.2 XSD structural contract holds for all templates, samples, and nested custom fixture', async () => {
+  const require = createRequire(import.meta.url);
+  const JSZip = require(path.join(repoDir, 'vendor/jszip/jszip.min.js'));
+  const prevWindow = globalThis.window;
+  globalThis.window = { ...(prevWindow || {}), JSZip };
+
+  const fixtures = [
+    createDefaultProject('static_par'),
+    createDefaultProject('moving_head'),
+    createDefaultProject('led_tape_single'),
+    createDefaultProject('led_tape_pixel'),
+    createDefaultProject('led_wash_bar'),
+    createDefaultProject('custom'),
+    createSamplePreset('sample_led_par_7ch'),
+    createSamplePreset('sample_moving_spot_14ch'),
+    createSamplePreset('sample_wash_bar_tilt_pixel'),
+  ];
+
+  // Add a rich nested custom fixture (Pan -> Tilt -> Spot Beam + Display)
+  const richCustom = createDefaultProject('custom');
+  const body = richCustom.customConfig.nodes[0];
+  const pan = createCustomNode('axis', { id: 'ax_pan', name: 'PanAxis', parentId: body.id });
+  const tilt = createCustomNode('axis', { id: 'ax_tilt', name: 'TiltAxis', parentId: pan.id });
+  const beam = createCustomNode('beam', {
+    id: 'bm_spot',
+    name: 'SpotBeam',
+    parentId: tilt.id,
+    beam: { beamType: 'Spot', beamAngle: 5, fieldAngle: 10, colorRenderingIndex: 90 },
+  });
+  const disp = createCustomNode('display', { id: 'dsp_1', name: 'Panel', parentId: body.id });
+  richCustom.customConfig.nodes = [body, pan, tilt, beam, disp];
+  richCustom.dmxModes[0].channels = [
+    { ...createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270), geometryId: pan.id },
+    { ...createSimpleChannel(3, 'Tilt', 'head', 2, 32768, 32768, -135, 135), geometryId: tilt.id },
+    { ...createSimpleChannel(5, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'), geometryId: beam.id },
+    { ...createStrobeChannel(6, 'beam'), geometryId: beam.id },
+  ];
+  fixtures.push(richCustom);
+
+  try {
+    for (const p of fixtures) {
+      const val = validateProject(p, 100);
+      assert.equal(val.isValid, true, `${p.meta.name} failed validation: ${val.errors.join('; ')}`);
+
+      const pkg = await buildGdtfPackage(p);
+      const buf = await pkg.blob.arrayBuffer();
+      const insp = await inspectGdtfPackage(buf, { JSZip, fileName: pkg.fileName });
+      assert.equal(insp.checks.isValid, true, `${p.meta.name} failed inspect: ${insp.checks.errors.join('; ')}`);
+
+      const doc = parseXmlDocument(insp.xmlText);
+      assert.equal(doc.tag, 'GDTF');
+      assert.equal(doc.attrs.DataVersion, '1.2');
+      const ft = doc.children.find((c) => c.tag === 'FixtureType');
+      assert.ok(ft, `${p.meta.name}: missing FixtureType`);
+
+      // FixtureType child order (gdtf-spec.md Table 4)
+      assert.deepEqual(
+        ft.children.map((c) => c.tag),
+        ['AttributeDefinitions', 'Wheels', 'PhysicalDescriptions', 'Models', 'Geometries', 'DMXModes', 'Revisions'],
+        `${p.meta.name}: wrong FixtureType child order`,
+      );
+
+      // PhysicalDescriptions child order (gdtf.xsd xs:sequence)
+      const phys = ft.children.find((c) => c.tag === 'PhysicalDescriptions');
+      assert.deepEqual(
+        phys.children.map((c) => c.tag),
+        ['ColorSpace', 'Filters', 'Emitters', 'DMXProfiles', 'CRIs', 'Properties'],
+        `${p.meta.name}: wrong PhysicalDescriptions child order`,
+      );
+
+      // Revision Date must match UTC yyyy-mm-ddThh:mm:ss (no trailing Z)
+      const rev = ft.children.find((c) => c.tag === 'Revisions')?.children?.[0];
+      assert.ok(rev && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(rev.attrs.Date));
+
+      // Verify all InitialFunction references exist inside their DMXMode
+      for (const mode of insp.parsed.dmxModes) {
+        for (const ch of mode.channels) {
+          if (!ch.initialFunction) continue;
+          const [chPart, lcPart, fnPart] = ch.initialFunction.split('.');
+          assert.equal(chPart, `${ch.geometry}_${ch.logicalChannels[0]?.attribute}`);
+          const lc = ch.logicalChannels.find((l) => l.attribute === lcPart);
+          assert.ok(lc, `${p.meta.name}: missing LogicalChannel ${lcPart}`);
+          assert.ok(
+            lc.functions.some((f) => f.name === fnPart),
+            `${p.meta.name}: missing ChannelFunction ${fnPart}`,
+          );
+        }
+      }
+    }
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+test('validator catches duplicate mode, wheel, and slot names plus non-integer dmxFrom', () => {
+  const p = createDefaultProject('moving_head');
+  p.dmxModes.push({ id: 'mode_dup', name: 'Standard', channels: [createSimpleChannel(1, 'Dimmer', 'beam', 1, 0, 255, 0, 1)] });
+  p.wheels.push({
+    id: 'wheel_dup',
+    name: 'ColorWheel',
+    type: 'color',
+    slots: [
+      { id: 's1', isOpen: false, name: 'Red', colorHex: '#ff0000' },
+      { id: 's2', isOpen: false, name: 'Red', colorHex: '#cc0000' },
+    ],
+  });
+  p.dmxModes[0].channels[0].functions[0].dmxFrom = 1.5;
+
+  const res = validateProject(p, 100);
+  assert.equal(res.isValid, false);
+  assert.ok(res.warnings.some((w) => w.includes('DMX モード名') && w.includes('重複')));
+  assert.ok(res.warnings.some((w) => w.includes('ホイール名') && w.includes('重複')));
+  assert.ok(res.warnings.some((w) => w.includes('スロット名') && w.includes('重複')));
+  assert.ok(res.errors.some((e) => e.includes('整数範囲外')));
+});

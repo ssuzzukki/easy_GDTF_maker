@@ -376,16 +376,6 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
                 <label class="inline-label" title="0〜${maxDmx}">Highlight:
                   <input type="number" min="0" max="${maxDmx}" data-ch-hl="${ch.id}" value="${ch.highlightVal ?? 0}" style="width: ${res === 2 ? 70 : 56}px;" />
                 </label>
-                <label class="inline-label" title="Grand/Group マスターフェーダーとの連動">Master:
-                  <select data-ch-master="${ch.id}" class="select-compact">
-                    <option value="None" ${(!ch.master || ch.master === 'None') ? 'selected' : ''}>None</option>
-                    <option value="Grand" ${ch.master === 'Grand' ? 'selected' : ''}>Grand</option>
-                    <option value="Group" ${ch.master === 'Group' ? 'selected' : ''}>Group</option>
-                  </select>
-                </label>
-                <label class="inline-label" title="オンにするとフェードせず即座に切り替わります (Snap)">
-                  <input type="checkbox" data-ch-snap="${ch.id}" ${ch.snap ? 'checked' : ''} />Snap
-                </label>
               `
               }
             </div>
@@ -401,6 +391,24 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
               <button type="button" class="btn btn-sm btn-danger" data-del-ch="${ch.id}">削除</button>
             </div>
           </div>
+          ${
+            isReserved
+              ? ''
+              : `
+          <div class="dmx-channel-subhead">
+            <label class="inline-label" title="Grand/Group マスターフェーダーとの連動">Master:
+              <select data-ch-master="${ch.id}" class="select-compact">
+                <option value="None" ${(!ch.master || ch.master === 'None') ? 'selected' : ''}>None</option>
+                <option value="Grand" ${ch.master === 'Grand' ? 'selected' : ''}>Grand</option>
+                <option value="Group" ${ch.master === 'Group' ? 'selected' : ''}>Group</option>
+              </select>
+            </label>
+            <label class="inline-label" title="オンにするとフェードせず即座に切り替わります (Snap)">
+              <input type="checkbox" data-ch-snap="${ch.id}" ${ch.snap ? 'checked' : ''} />Snap（即切替）
+            </label>
+          </div>
+          `
+          }
 
           <div class="dmx-channel-body">
             ${

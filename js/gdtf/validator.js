@@ -128,12 +128,32 @@ export function validateProject(project, totalVertexCount = 0) {
 
   // 4. ホイールチェック
   const wheelMap = new Map((project.wheels || []).map((w) => [w.id, w]));
+  const seenWheelNames = new Set();
   for (const w of project.wheels || []) {
     if (!w.slots || w.slots.length === 0) {
       warnings.push(`ホイール「${w.name}」にスロットが1つもありません。`);
     }
+    const safeWheelName = sanitizeGdtfName(w.name, '');
+    if (safeWheelName) {
+      if (seenWheelNames.has(safeWheelName)) {
+        warnings.push(`ホイール名「${safeWheelName}」が重複しています（書き出し時に連番を付与します）。`);
+      } else {
+        seenWheelNames.add(safeWheelName);
+      }
+    }
     if (hasInvalidGdtfNameChars(w.name)) {
       warnings.push(`ホイール名「${w.name}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`);
+    }
+    const seenSlotNames = new Set();
+    for (const s of w.slots || []) {
+      const safeSlotName = sanitizeGdtfName(s.name, '');
+      if (safeSlotName) {
+        if (seenSlotNames.has(safeSlotName)) {
+          warnings.push(`ホイール「${w.name}」内でスロット名「${safeSlotName}」が重複しています（書き出し時に連番を付与します）。`);
+        } else {
+          seenSlotNames.add(safeSlotName);
+        }
+      }
     }
     const invalidSlots = (w.slots || [])
       .map((s) => s.name)
@@ -150,11 +170,20 @@ export function validateProject(project, totalVertexCount = 0) {
     errors.push('DMX モードが1つもありません。');
   }
 
+  const seenModeNames = new Set();
   for (const mode of project.dmxModes || []) {
     if (!mode.name?.trim()) {
       errors.push('名前が空の DMX モードがあります。');
-    } else if (hasInvalidGdtfNameChars(mode.name)) {
-      warnings.push(`DMX モード名「${mode.name}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`);
+    } else {
+      const safeModeName = sanitizeGdtfName(mode.name, '');
+      if (seenModeNames.has(safeModeName)) {
+        warnings.push(`DMX モード名「${safeModeName}」が重複しています（書き出し時に連番を付与します）。`);
+      } else {
+        seenModeNames.add(safeModeName);
+      }
+      if (hasInvalidGdtfNameChars(mode.name)) {
+        warnings.push(`DMX モード名「${mode.name}」に含まれる GDTF Name 制約（Annex C）外の記号は書き出し時に変換されます。`);
+      }
     }
 
     const usedOffsets = new Map(); // offset -> label
@@ -261,8 +290,8 @@ export function validateProject(project, totalVertexCount = 0) {
               ? Math.max(rangeStart, Math.min(maxDmx, Math.round(funcs[i + 1].dmxFrom ?? maxDmx)) - 1)
               : maxDmx;
 
-          if (dmxFromVal < 0 || dmxFromVal > maxDmx) {
-            errors.push(`モード「${mode.name}」CH${start} 内の DMX 開始値 (${dmxFromVal}) が 0〜${maxDmx} の範囲外です。`);
+          if (!Number.isInteger(Number(dmxFromVal)) || dmxFromVal < 0 || dmxFromVal > maxDmx) {
+            errors.push(`モード「${mode.name}」CH${start} 内の DMX 開始値 (${dmxFromVal}) が 0〜${maxDmx} の整数範囲外です。`);
           }
           if (i > 0 && dmxFromVal <= (funcs[i - 1].dmxFrom ?? 0)) {
             errors.push(`モード「${mode.name}」CH${start} 内の機能 DMX 開始値が重複・逆転しています。`);
