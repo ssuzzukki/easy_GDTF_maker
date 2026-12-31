@@ -225,6 +225,9 @@ export class GdtfViewerModal {
           .map((fn, fIdx) => {
             const linkedWheel = fn.wheel ? wheelByName.get(fn.wheel) : null;
             const refs = [];
+            if (fn.originalAttribute) refs.push(`OrigAttr: ${fn.originalAttribute}`);
+            if (fn.realFade) refs.push(`RealFade: ${fn.realFade}s`);
+            if (fn.realAcceleration) refs.push(`RealAccel: ${fn.realAcceleration}s`);
             if (fn.wheel) refs.push(`Wheel: ${fn.wheel}`);
             if (fn.emitter) refs.push(`Emitter: ${fn.emitter}`);
             if (fn.filter) refs.push(`Filter: ${fn.filter}`);
@@ -291,13 +294,19 @@ export class GdtfViewerModal {
           })
           .join('');
 
+        const lcFlags = [];
+        for (const lc of ch.logicalChannels || []) {
+          if (lc.master && lc.master !== 'None') lcFlags.push(`Master: ${lc.master}`);
+          if (lc.snap === 'Yes') lcFlags.push('Snap: Yes');
+        }
+        const lcFlagsStr = lcFlags.length > 0 ? ` | ${escapeXml(lcFlags.join(' / '))}` : '';
         return `
           <div class="dmx-channel-card">
             <div class="dmx-channel-head">
               <div>
                 <span class="badge mono">CH ${escapeXml(chLabel)}</span>
                 <span class="mono" style="font-weight:700;margin-left:6px;">${escapeXml(ch.geometry || '-')}</span>
-                <span class="hint-text" style="margin-left:6px;">(${ch.resolution * 8}bit / Break: ${escapeXml(ch.dmxBreakRaw)})</span>
+                <span class="hint-text" style="margin-left:6px;">(${ch.resolution * 8}bit / Break: ${escapeXml(ch.dmxBreakRaw)}${lcFlagsStr})</span>
               </div>
               <div class="mono hint-text">
                 Highlight: ${escapeXml(ch.highlightRaw || '-')} | Initial: ${escapeXml(ch.initialFunction || '-')}
@@ -320,7 +329,32 @@ export class GdtfViewerModal {
       )
       .join('');
 
+    const relSection =
+      (mode.relations || []).length > 0
+        ? `
+      <div class="section-box">
+        <h3 class="section-title">Relations (${mode.relations.length})</h3>
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Master</th><th>Follower</th><th style="width:90px;">Type</th></tr></thead>
+          <tbody>
+            ${mode.relations
+              .map(
+                (r) => `
+              <tr>
+                <td class="mono">${escapeXml(r.name || '-')}</td>
+                <td class="mono">${escapeXml(r.master || '-')}</td>
+                <td class="mono">${escapeXml(r.follower || '-')}</td>
+                <td class="mono">${escapeXml(r.type || '-')}</td>
+              </tr>`,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>`
+        : '';
+
     return `
+      ${relSection}
       <div class="section-box">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
