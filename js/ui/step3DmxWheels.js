@@ -101,6 +101,7 @@ function pickCustomTargetNodeId(project, attrName, channels = []) {
 }
 
 export function renderStep3(container, project, actions) {
+  const prevMasterScroll = container.querySelector('.ch-master-list')?.scrollTop || 0;
   if (!project.dmxModes || project.dmxModes.length === 0) {
     project.dmxModes = [{ id: 'mode_1', name: 'Standard', channels: [] }];
   }
@@ -244,6 +245,11 @@ export function renderStep3(container, project, actions) {
   if (isPixel) bindPixelEvents(container, project, actions);
   bindDmxEvents(container, project, activeMode, actions);
   renderAttrSearchResults(container, project, activeMode, actions);
+
+  const nextMasterList = container.querySelector('.ch-master-list');
+  if (nextMasterList && prevMasterScroll > 0) {
+    nextMasterList.scrollTop = prevMasterScroll;
+  }
 
   container.querySelectorAll('[data-go-step]').forEach((btn) => {
     btn.addEventListener('click', () => actions.goToStep(Number(btn.getAttribute('data-go-step'))));
