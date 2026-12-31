@@ -407,21 +407,8 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
     return '';
   };
 
-  const filterQ = channelFilterQuery.trim().toLowerCase();
-  const visibleSorted = filterQ
-    ? sorted.filter((ch) => {
-        const sf = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-        const chStr = ch.resolution === 2 ? `${ch.offset} ${ch.offset + 1}` : `${ch.offset}`;
-        const attrStr = sf.map((f) => `${f.attribute || ''} ${f.name || ''}`).join(' ');
-        return `${chStr} ${attrStr}`.toLowerCase().includes(filterQ);
-      })
-    : sorted;
-
-  const masterRowsHtml =
-    visibleSorted.length === 0
-      ? '<div style="padding: 8px 10px; font-size: 11.5px; color: var(--text-muted);">条件に一致するチャンネルがありません</div>'
-      : visibleSorted
-          .map((ch) => {
+  const masterRowsHtml = sorted
+    .map((ch) => {
       const res = ch.resolution === 2 ? 2 : 1;
       const chEnd = res === 2 ? `${ch.offset}-${ch.offset + 1}` : `${ch.offset}`;
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
@@ -441,22 +428,24 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
       const hasModeMasterLink = sortedFuncs.some((f) => Boolean(f.modeMasterChannelId));
       const wheelChip = hasWheelLink ? '<span class="ch-mini-chip" title="ホイール連動あり">W</span>' : '';
       const mmChip = hasModeMasterLink ? '<span class="ch-mini-chip" title="ModeMaster連動あり">連動</span>' : '';
+      const chSearch = `${res === 2 ? `${ch.offset} ${ch.offset + 1}` : ch.offset} ${sortedFuncs.map((f) => `${f.attribute || ''} ${f.name || ''}`).join(' ')} ${partLabel}`.toLowerCase();
       return `
-        <div class="ch-master-row ${isSelected ? 'selected' : ''}" data-select-ch="${escapeXml(ch.id)}" role="button" tabindex="0">
+        <div class="ch-master-row ${isSelected ? 'selected' : ''}" data-select-ch="${escapeXml(ch.id)}" data-ch-search="${escapeXml(chSearch)}" role="button" tabindex="0">
           <span class="mono" style="font-weight: 700;">CH ${chEnd}</span>
           <span class="ch-master-attr ${isReserved ? 'is-unused' : ''}">${escapeXml(primaryLabel)}${wheelChip}${mmChip}${issueDot}</span>
           <span class="mono ch-master-meta">${res === 2 ? '16bit' : '8bit'}</span>
           <span class="ch-master-meta">${escapeXml(partLabel)}</span>
           <span class="ch-master-actions">
-            <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:up" title="前へ">↑</button>
-            <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:down" title="後ろへ">↓</button>
-            <button type="button" class="btn btn-sm" data-dup-ch="${ch.id}" title="複製">複製</button>
-            <button type="button" class="btn btn-sm btn-danger" data-del-ch="${ch.id}" title="削除">×</button>
+            <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:up" title="前へ" aria-label="CH${ch.offset}を前へ移動">↑</button>
+            <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:down" title="後ろへ" aria-label="CH${ch.offset}を後ろへ移動">↓</button>
+            <button type="button" class="btn btn-sm" data-dup-ch="${ch.id}" title="複製" aria-label="CH${ch.offset}を複製">複製</button>
+            <button type="button" class="btn btn-sm btn-danger" data-del-ch="${ch.id}" title="削除" aria-label="CH${ch.offset}を削除">×</button>
           </span>
         </div>
       `;
     })
-    .join('');
+    .join('') +
+    '<div id="channelFilterEmpty" hidden style="padding: 8px 10px; font-size: 11.5px; color: var(--text-muted);">条件に一致するチャンネルがありません</div>';
 
   const activeCh = sorted.find((c) => c.id === selectedChannelId) || sorted[0];
   const res = activeCh.resolution === 2 ? 2 : 1;
@@ -1132,16 +1121,24 @@ function bindDmxEvents(container, project, activeMode, actions) {
     actions.rerenderCurrentStep();
   });
 
+  const applyFilterToDom = () => {
+    const q = channelFilterQuery.trim().toLowerCase();
+    let visibleCount = 0;
+    container.querySelectorAll('[data-select-ch]').forEach((row) => {
+      const hay = row.getAttribute('data-ch-search') || '';
+      const matched = !q || hay.includes(q);
+      row.hidden = !matched;
+      if (matched) visibleCount += 1;
+    });
+    const emptyEl = container.querySelector('#channelFilterEmpty');
+    if (emptyEl) emptyEl.hidden = visibleCount > 0;
+  };
+
   container.querySelector('#inputChannelFilter')?.addEventListener('input', (e) => {
     channelFilterQuery = e.target.value;
-    const pos = e.target.selectionStart ?? channelFilterQuery.length;
-    actions.rerenderCurrentStep();
-    const nextInput = container.querySelector('#inputChannelFilter');
-    if (nextInput) {
-      nextInput.focus();
-      nextInput.setSelectionRange(pos, pos);
-    }
+    applyFilterToDom();
   });
+  applyFilterToDom();
 
   // パレット追加
   container.querySelectorAll('[data-palette]').forEach((btn) => {
@@ -1225,8 +1222,9 @@ function bindDmxEvents(container, project, activeMode, actions) {
         activate();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        const nextIdx = e.key === 'ArrowDown' ? rIdx + 1 : rIdx - 1;
-        const nextRow = masterRowEls[nextIdx];
+        const visibleRows = masterRowEls.filter((r) => !r.hidden);
+        const vIdx = visibleRows.indexOf(row);
+        const nextRow = visibleRows[e.key === 'ArrowDown' ? vIdx + 1 : vIdx - 1];
         if (nextRow) {
           const nextId = nextRow.getAttribute('data-select-ch');
           if (nextId) {

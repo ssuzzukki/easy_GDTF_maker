@@ -533,10 +533,13 @@ function renderCustomStep2(container, project, actions) {
   const findNode = (id) => project.customConfig.nodes.find((n) => n.id === id);
 
   container.innerHTML = `
+    <div class="step-guide">
+      <span>必要なパーツだけ追加して、右の 3D プレビューを見ながら位置と向きを調整します。</span>
+    </div>
+
     <div class="section-box">
       <h2 class="section-title">自由構成：パーツ・軸・光源の組み立て</h2>
       <p class="hint-text">
-        必要なパーツだけを追加して、配置位置と向き（下向き／正面向き等）を右の 3D プレビューを見ながら調整します。<br>
         光を飛ばさない機材（スモーク等）の場合は、光源 (Beam) を削除して Body だけで構成できます。
       </p>
       <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -551,7 +554,7 @@ function renderCustomStep2(container, project, actions) {
 
     <div class="step-footer">
       <button type="button" class="btn" data-go-step="1">← 戻る（基本情報）</button>
-      <button type="button" class="btn btn-primary" data-go-step="3">次へ（ホイール・DMX） →</button>
+      <button type="button" class="btn btn-primary" data-go-step="3">次へ（DMX設定） →</button>
     </div>
   `;
 
@@ -576,6 +579,10 @@ function renderCustomStep2(container, project, actions) {
       const delId = btn.getAttribute('data-del-cn');
       const target = findNode(delId);
       if (!target || delId === tree.rootNode?.id) return;
+      const childCount = project.customConfig.nodes.filter((n) => n.parentId === delId).length;
+      if (childCount > 0 && !window.confirm(`パーツ「${target.name || delId}」には子パーツが ${childCount} 個あります。削除して子パーツを親へ付け替えますか？`)) {
+        return;
+      }
       const fallbackParentId = target.parentId || tree.rootNode?.id || null;
       for (const n of project.customConfig.nodes) {
         if (n.parentId === delId) {
