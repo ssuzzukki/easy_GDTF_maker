@@ -2089,3 +2089,11 @@ test('importer flags circular GeometryReference cycles as an error', () => {
   assert.equal(res.isValid, false);
   assert.ok(res.errors.some((e) => e.includes('循環参照')));
 });
+
+test('xmlBuilder clamps zero, negative, or NaN Model dimension overrides to >= 0.001m', () => {
+  const proj = createDefaultProject('static_par');
+  const { xml } = buildGdtfDescriptionXml(proj, {
+    modelSizeOverrides: new Map([['body', { x: 0, y: -0.5, z: NaN }]]),
+  });
+  assert.match(xml, /<Model[^>]*Length="0\.001" Width="0\.001" Height="0\.1"/);
+});
