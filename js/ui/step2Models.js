@@ -56,36 +56,30 @@ export function renderStep2(container, project, actions) {
   const beam = project.beam;
 
   container.innerHTML = `
-    <div class="section-box">
-      <h2 class="section-title">1. 全体サイズ [mm]（テンプレート全パーツ同倍率）</h2>
-      <p class="hint-text">テンプレート使用時は、ここを変えるだけで全パーツと接続位置が同じ倍率で実寸に揃います。</p>
-      <div class="form-grid-3">
-        <label class="field">
-          <span class="field-label">幅 X [mm]</span>
-          <input type="number" min="1" step="1" data-dim="x" value="${project.dimensionsMm.x}" />
-        </label>
-        <label class="field">
-          <span class="field-label">奥行 Y [mm]</span>
-          <input type="number" min="1" step="1" data-dim="y" value="${project.dimensionsMm.y}" />
-        </label>
-        <label class="field">
-          <span class="field-label">高さ Z [mm]</span>
-          <input type="number" min="1" step="1" data-dim="z" value="${project.dimensionsMm.z}" />
-        </label>
-      </div>
-      ${
-        isPixel
-          ? `
-        <div class="form-grid" style="margin-top: 10px;">
+    <div class="step-guide">
+      <span>見た目と光の広がりを確認します。こだわりがなければそのまま次へ進んで OK です。</span>
+    </div>
+
+    <div class="compact-info-bar">
+      <span>現在の外寸: <strong class="mono">${project.dimensionsMm.x} × ${project.dimensionsMm.y} × ${project.dimensionsMm.z} mm</strong></span>
+      <button type="button" class="btn btn-sm" data-go-step="1">サイズを変更</button>
+    </div>
+
+    ${
+      isPixel
+        ? `
+      <div class="section-box">
+        <h2 class="section-title">ピクセル数</h2>
+        <div class="form-grid">
           <label class="field">
-            <span class="field-label">ピクセル数（X方向に等間隔配置）</span>
+            <span class="field-label">LED の粒数（横に等間隔配置）</span>
             <input type="number" min="1" max="300" step="1" id="step2PixelCount" value="${project.pixelConfig?.pixelCount || 10}" />
           </label>
         </div>
-      `
-          : ''
-      }
-    </div>
+      </div>
+    `
+        : ''
+    }
 
     ${
       isWashBar
@@ -121,67 +115,85 @@ export function renderStep2(container, project, actions) {
         : ''
     }
 
-    ${partEntries.map((entry) => renderPartCard(entry, project.models.parts[entry.key])).join('')}
+    ${(() => {
+      const hasAnyCustom = partEntries.some((entry) => project.models.parts[entry.key]?.source === 'custom');
+      return `
+      <details class="advanced-fold" ${hasAnyCustom ? 'open' : ''} style="margin-bottom: 16px;">
+        <summary>3Dパーツの形状・自作 .glb 差し替え（${partEntries.length} パーツ・標準のままでも OK）</summary>
+        <div class="advanced-fold-body">
+          ${partEntries.map((entry) => renderPartCard(entry, project.models.parts[entry.key])).join('')}
+        </div>
+      </details>
+      `;
+    })()}
 
     <div class="section-box">
       <h2 class="section-title">
-        <span>3. 光源・Beam（照射）設定</span>
-        <button type="button" class="btn btn-sm" id="btnPresetLaserBeam">レーザー用狭角をセット (Spot 1.5°/3°)</button>
+        <span>光の出かた</span>
+        <button type="button" class="btn btn-sm" id="btnPresetLaserBeam">レーザー用に狭くする</button>
       </h2>
-      <div class="form-grid">
+      <div class="form-grid-3">
         <label class="field">
-          <span class="field-label">光源タイプ (LampType)</span>
-          <select data-beam="lampType">
-            ${['LED', 'Discharge', 'Tungsten', 'Halogen']
-              .map((v) => `<option value="${v}" ${beam.lampType === v ? 'selected' : ''}>${v}</option>`)
-              .join('')}
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">ビーム形状 (BeamType)</span>
+          <span class="field-label">ビーム形状</span>
           <select data-beam="beamType">
             ${[
-              { v: 'Wash', l: 'Wash（柔らかい円錐）' },
-              { v: 'Spot', l: 'Spot（くっきり円錐）' },
-              { v: 'Glow', l: 'Glow（面発光・ビームなし）' },
+              { v: 'Wash', l: 'Wash（柔らかい）' },
+              { v: 'Spot', l: 'Spot（くっきり）' },
+              { v: 'Glow', l: 'Glow（面発光）' },
               { v: 'PC', l: 'PC' },
               { v: 'Fresnel', l: 'Fresnel' },
-              { v: 'None', l: 'None（発光表示なし）' },
+              { v: 'None', l: '光なし（制御専用など）' },
             ]
               .map((o) => `<option value="${o.v}" ${beam.beamType === o.v ? 'selected' : ''}>${o.l}</option>`)
               .join('')}
           </select>
         </label>
         <label class="field">
-          <span class="field-label">ビーム角 BeamAngle [°]</span>
+          <span class="field-label">ビーム角 [°]</span>
           <input type="number" min="1" max="170" step="0.5" data-beam-num="beamAngle" value="${beam.beamAngle}" />
         </label>
         <label class="field">
-          <span class="field-label">フィールド角 FieldAngle [°]</span>
+          <span class="field-label">フィールド角 [°]</span>
           <input type="number" min="1" max="175" step="0.5" data-beam-num="fieldAngle" value="${beam.fieldAngle}" />
         </label>
-        <label class="field">
-          <span class="field-label">レンズ半径 BeamRadius [mm]</span>
-          <input type="number" min="2" max="500" step="1" data-beam-num="beamRadius" value="${beam.beamRadius}" />
-        </label>
-        <label class="field">
-          <span class="field-label">明るさ目安 LuminousFlux [lm]</span>
-          <input type="number" min="1" step="50" data-beam-num="luminousFlux" value="${beam.luminousFlux}" />
-        </label>
-        <label class="field">
-          <span class="field-label">色温度 ColorTemperature [K]</span>
-          <input type="number" min="1000" max="15000" step="100" data-beam-num="colorTemperature" value="${beam.colorTemperature}" />
-        </label>
-        <label class="field">
-          <span class="field-label">演色性 CRI (0〜100)</span>
-          <input type="number" min="0" max="100" step="1" data-beam-num="colorRenderingIndex" value="${beam.colorRenderingIndex ?? 80}" />
-        </label>
       </div>
+
+      <details class="advanced-fold">
+        <summary>光学の詳細設定（光源タイプ・明るさ・色温度・演色性など）</summary>
+        <div class="advanced-fold-body">
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">光源タイプ (LampType)</span>
+              <select data-beam="lampType">
+                ${['LED', 'Discharge', 'Tungsten', 'Halogen']
+                  .map((v) => `<option value="${v}" ${beam.lampType === v ? 'selected' : ''}>${v}</option>`)
+                  .join('')}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">レンズ半径 [mm]</span>
+              <input type="number" min="2" max="500" step="1" data-beam-num="beamRadius" value="${beam.beamRadius}" />
+            </label>
+            <label class="field">
+              <span class="field-label">明るさ目安 [lm]</span>
+              <input type="number" min="1" step="50" data-beam-num="luminousFlux" value="${beam.luminousFlux}" />
+            </label>
+            <label class="field">
+              <span class="field-label">色温度 [K]</span>
+              <input type="number" min="1000" max="15000" step="100" data-beam-num="colorTemperature" value="${beam.colorTemperature}" />
+            </label>
+            <label class="field">
+              <span class="field-label">演色性 CRI (0〜100)</span>
+              <input type="number" min="0" max="100" step="1" data-beam-num="colorRenderingIndex" value="${beam.colorRenderingIndex ?? 80}" />
+            </label>
+          </div>
+        </div>
+      </details>
     </div>
 
     <div class="step-footer">
       <button type="button" class="btn" data-go-step="1">← 戻る（基本情報）</button>
-      <button type="button" class="btn btn-primary" data-go-step="3">次へ（ホイール・DMX） →</button>
+      <button type="button" class="btn btn-primary" data-go-step="3">次へ（DMX設定） →</button>
     </div>
   `;
 

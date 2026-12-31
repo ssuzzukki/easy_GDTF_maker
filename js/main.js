@@ -28,7 +28,13 @@ import {
 import { FixturePreview3D } from './viewer/preview3d.js';
 import { renderStep1 } from './ui/step1Basic.js';
 import { renderStep2 } from './ui/step2Models.js';
-import { renderStep3, resetStep3UiState, setActiveModeIndex, getActiveModeIndex } from './ui/step3DmxWheels.js';
+import {
+  renderStep3,
+  resetStep3UiState,
+  selectChannelById,
+  setActiveModeIndex,
+  getActiveModeIndex,
+} from './ui/step3DmxWheels.js';
 import { renderStep4 } from './ui/step4Export.js';
 import { GdtfViewerModal } from './ui/gdtfViewerModal.js';
 import { inspectGdtfPackage } from './gdtf/importer.js';
@@ -441,7 +447,7 @@ function refreshInspector() {
         ? resolveCustomChannelTargetNode(project, ch, customTree)?.safeName || 'Body'
         : resolveEffectiveGeometryRole(project, ch.geometryRole);
       return `
-        <tr>
+        <tr class="inspector-dmx-row" data-jump-ch="${escapeXml(ch.id)}" title="クリックして Step 3 でこのチャンネルを編集">
           <td class="mono num-cell">${chLabel}</td>
           <td class="mono">${escapeXml(roleLabel)}</td>
           <td>${escapeXml(fnSummary)}</td>
@@ -487,6 +493,15 @@ function refreshInspector() {
     setActiveModeIndex(Number(e.target.value));
     refreshInspector();
     if (currentStep === 3) renderCurrentStep();
+  });
+
+  inspectorBodyEl.querySelectorAll('[data-jump-ch]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const chId = row.getAttribute('data-jump-ch');
+      if (!chId) return;
+      selectChannelById(chId);
+      actions.goToStep(3);
+    });
   });
 }
 

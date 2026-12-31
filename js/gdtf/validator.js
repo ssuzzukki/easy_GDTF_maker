@@ -69,6 +69,11 @@ export function validateProject(project, totalVertexCount = 0) {
             errors.push(`パーツ「${node.safeName}」のサイズ（X / Y / Z mm）は 1mm 以上にしてください。`);
           }
         }
+        if (node.type === 'display' && node.raw?.display?.textureName?.trim()) {
+          warnings.push(
+            `映像面「${node.safeName}」に Texture「${node.raw.display.textureName.trim()}」が設定されていますが、画像ファイルは自動同梱されません（必要に応じて手動で .gdtf に追加してください）。`,
+          );
+        }
         if (node.type === 'beam') {
           const b = node.raw?.beam || {};
           const bAng = Number(b.beamAngle ?? 20);
@@ -498,10 +503,24 @@ export function validateProject(project, totalVertexCount = 0) {
 
     if (isPixel) {
       const pxCount = getEffectivePixelCount(project);
-      const pxChCount = (project.pixelConfig?.pixelChannels || []).length;
+      const pxChannels = project.pixelConfig?.pixelChannels || [];
+      const pxChCount = pxChannels.length;
       const totalPixelCh = maxCh + pxCount * pxChCount;
       if (pxChCount === 0) {
         errors.push('ピクセル制御モードでは 1ピクセルあたりのチャンネル構成を最低 1ch 設定してください。');
+      }
+      const seenPxAttrs = new Set();
+      for (const px of pxChannels) {
+        const safePxAttr = sanitizeGdtfName(px.attribute || '', '');
+        if (!safePxAttr) {
+          errors.push('ピクセル制御モードに属性名が空のチャンネルがあります。');
+        } else if (seenPxAttrs.has(safePxAttr)) {
+          errors.push(
+            `ピクセル制御モードの 1ピクセル構成内で属性「${safePxAttr}」が重複しています（GDTF のチャンネル名重複エラーになります）。`,
+          );
+        } else {
+          seenPxAttrs.add(safePxAttr);
+        }
       }
       if (totalPixelCh > 512) {
         errors.push(

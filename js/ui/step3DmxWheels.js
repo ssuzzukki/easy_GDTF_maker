@@ -34,6 +34,7 @@ import {
 } from '../gdtf/sanitize.js';
 
 let activeModeIndex = 0;
+let selectedChannelId = '';
 let attrSearchQuery = '';
 
 export function getActiveModeIndex() {
@@ -42,10 +43,16 @@ export function getActiveModeIndex() {
 
 export function setActiveModeIndex(idx) {
   activeModeIndex = Math.max(0, Number(idx) || 0);
+  selectedChannelId = '';
+}
+
+export function selectChannelById(chId) {
+  selectedChannelId = chId || '';
 }
 
 export function resetStep3UiState() {
   activeModeIndex = 0;
+  selectedChannelId = '';
   attrSearchQuery = '';
 }
 
@@ -98,26 +105,18 @@ export function renderStep3(container, project, actions) {
   const hasTilt = !isCustom && hasTiltAxis(project);
   const isMoving = project.templateId === 'moving_head';
 
+  const hasWheels = (project.wheels || []).length > 0;
   container.innerHTML = `
-    <!-- 1. ホイール設定 -->
-    <div class="section-box">
-      <h2 class="section-title">
-        <span>1. ホイール設定（Color Wheel / Gobo Wheel）</span>
-        <div style="display: flex; gap: 6px;">
-          <button type="button" class="btn btn-sm" id="btnAddColorWheel">+ Color Wheel</button>
-          <button type="button" class="btn btn-sm" id="btnAddGoboWheel">+ Gobo Wheel</button>
-        </div>
-      </h2>
-      <p class="hint-text">Color はカラーコードで指定、Gobo は画像なしでも自動で番号入り PNG を生成します。</p>
-      ${renderWheelsHtml(project.wheels || [])}
+    <div class="step-guide">
+      <span>下のボタンを押すだけでチャンネルを追加できます。番号と機能が説明書に合っていれば完成です。</span>
     </div>
 
     ${isPixel ? renderPixelConfigHtml(project, activeMode) : ''}
 
-    <!-- 2. DMX モード＆チャンネル -->
+    <!-- 1. DMX モード＆チャンネル（最優先で表示） -->
     <div class="section-box">
       <h2 class="section-title">
-        <span>2. DMX モード・チャンネル設定</span>
+        <span>DMX モード・チャンネル設定</span>
         <div style="display: flex; gap: 6px;">
           <button type="button" class="btn btn-sm" id="btnDuplicateDmxMode">モード複製</button>
           <button type="button" class="btn btn-sm" id="btnAddDmxMode">+ モード追加</button>
@@ -152,7 +151,7 @@ export function renderStep3(container, project, actions) {
       <!-- 機能パレット -->
       <div style="margin-bottom: 10px;">
         <div class="field-label" style="margin-bottom: 5px;">
-          ${isPixel ? '共通チャンネルを追加（先頭 ch に追加されます）' : '機能パレットからチャンネルを追加（クリックで次の空き ch に追加）'}
+          ${isPixel ? '共通チャンネルを追加（先頭 ch に追加）' : 'よく使う機能を追加（クリックで次の空き ch に追加）'}
         </div>
         <div class="palette-grid">
           ${FUNCTION_PALETTE.map(
@@ -161,24 +160,26 @@ export function renderStep3(container, project, actions) {
         </div>
       </div>
 
-      <!-- GDTF 標準属性検索 -->
-      <div style="margin-bottom: 12px;">
-        <div class="field-label" style="margin-bottom: 4px;">パレットに無い機能は GDTF 属性辞書から検索して追加</div>
-        <div style="display: flex; gap: 6px;">
-          <input type="text" id="inputAttrSearch" value="${escapeXml(attrSearchQuery)}" placeholder="例: Prism, Iris, Frost, Control, Zoom..." style="flex: 1;" />
+      <!-- GDTF 標準属性検索（必要なときだけ開く） -->
+      <details class="advanced-fold" ${attrSearchQuery.trim() ? 'open' : ''} style="margin-bottom: 12px;">
+        <summary>一覧にない機能を探す（GDTF 属性辞書から検索）</summary>
+        <div class="advanced-fold-body">
+          <div style="display: flex; gap: 6px;">
+            <input type="text" id="inputAttrSearch" value="${escapeXml(attrSearchQuery)}" placeholder="例: Prism, Iris, Frost, Control, Zoom..." style="flex: 1;" />
+          </div>
+          <div id="attrSearchResults" class="attr-search-results" ${attrSearchQuery.trim() ? '' : 'hidden'}></div>
         </div>
-        <div id="attrSearchResults" class="attr-search-results" ${attrSearchQuery.trim() ? '' : 'hidden'}></div>
-      </div>
+      </details>
 
       <!-- チャンネル一覧 -->
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
-        <span class="field-label">チャンネル割り当て一覧</span>
+        <span class="field-label">チャンネル一覧</span>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">
           <button type="button" class="btn btn-sm" id="btnCompactOffsets" title="現在の並び順で CH 1 から隙間なく連番に詰め直します">
             CH 1から連番詰め直し
           </button>
-          <button type="button" class="btn btn-sm" id="btnFillGapChannels" title="間の抜けている ch 番号を未使用(NoFeature)として埋めます">
-            空きchを未使用(NoFeature)で埋める
+          <button type="button" class="btn btn-sm" id="btnFillGapChannels" title="間の抜けている ch 番号を未使用チャンネルとして埋めます">
+            空きchを未使用で埋める
           </button>
         </div>
       </div>
@@ -188,9 +189,24 @@ export function renderStep3(container, project, actions) {
       ${renderRelationsSectionHtml(activeMode)}
     </div>
 
+    <!-- 2. ホイール設定（使う機材だけ開く） -->
+    <details class="advanced-fold" ${hasWheels ? 'open' : ''} style="margin-bottom: 14px;">
+      <summary>カラーホイール / ゴボホイール設定（現在 ${(project.wheels || []).length} 個）</summary>
+      <div class="advanced-fold-body">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+          <span class="hint-text" style="margin: 0;">Color は色コード、Gobo は画像なしでも自動で番号入り PNG を生成します。</span>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="btn btn-sm" id="btnAddColorWheel">+ Color Wheel</button>
+            <button type="button" class="btn btn-sm" id="btnAddGoboWheel">+ Gobo Wheel</button>
+          </div>
+        </div>
+        ${renderWheelsHtml(project.wheels || [])}
+      </div>
+    </details>
+
     <div class="step-footer">
-      <button type="button" class="btn" data-go-step="2">← 戻る（3Dモデル・光）</button>
-      <button type="button" class="btn btn-primary" data-go-step="4">次へ（確認・書き出し） →</button>
+      <button type="button" class="btn" data-go-step="2">← 戻る（形と光）</button>
+      <button type="button" class="btn btn-primary" data-go-step="4">次へ（書き出し） →</button>
     </div>
   `;
 
@@ -325,123 +341,163 @@ function renderPixelConfigHtml(project, activeMode) {
 function renderChannelsHtml(channels, wheels, flags, project = null) {
   const { isMoving = false, hasTilt = false, isPixel = false, isCustom = false } = flags || {};
   if (channels.length === 0) {
-    return '<p class="hint-text">チャンネルがまだありません。上の機能パレットから追加してください。</p>';
+    return '<p class="hint-text">チャンネルがまだありません。上のボタンから追加してください。</p>';
   }
 
   const customTree = isCustom && project ? resolveCustomNodes(project) : null;
   const sorted = [...channels].sort((a, b) => (a.offset || 0) - (b.offset || 0));
-  return sorted
+  if (!sorted.some((c) => c.id === selectedChannelId)) {
+    selectedChannelId = sorted[0].id;
+  }
+
+  const masterRowsHtml = sorted
     .map((ch) => {
       const res = ch.resolution === 2 ? 2 : 1;
-      const maxDmx = res === 2 ? 65535 : 255;
-      const chEnd = res === 2 ? `${ch.offset},${ch.offset + 1}` : `${ch.offset}`;
+      const chEnd = res === 2 ? `${ch.offset}-${ch.offset + 1}` : `${ch.offset}`;
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
       const isReserved = sortedFuncs.length === 1 && sortedFuncs[0].attribute === 'NoFeature';
+      const primaryLabel = isReserved
+        ? '未使用'
+        : sortedFuncs.length > 1
+          ? `${sortedFuncs[0]?.attribute || '未設定'} (+${sortedFuncs.length - 1})`
+          : sortedFuncs[0]?.attribute || '未設定';
       const customTarget = isCustom && customTree ? resolveCustomChannelTargetNode(project, ch, customTree) : null;
       const effectiveRole = project && !isCustom ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
+      const partLabel = isReserved ? '-' : isCustom ? customTarget?.safeName || 'Body' : effectiveRole || 'beam';
+      const isSelected = ch.id === selectedChannelId;
       return `
-        <div class="dmx-channel-card" data-ch-card="${ch.id}">
-          <div class="dmx-channel-head">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <strong class="mono ch-title-label">CH ${chEnd}</strong>
-              <label class="inline-label">開始ch:
-                <input type="number" min="1" max="512" data-ch-offset="${ch.id}" value="${ch.offset}" style="width: 58px;" />
-              </label>
-              <select data-ch-res="${ch.id}" class="select-compact">
-                <option value="1" ${res !== 2 ? 'selected' : ''}>8 bit (1ch)</option>
-                <option value="2" ${res === 2 ? 'selected' : ''}>16 bit (2ch)</option>
-              </select>
-              ${
-                isReserved
-                  ? '<span class="badge">未使用 / 予備 (NoFeature)</span>'
-                  : `
-                <select data-ch-geom="${ch.id}" class="select-compact">
-                  ${
-                    isCustom && customTree
-                      ? customTree.resolvedList
-                          .map((n) => {
-                            const tLbl =
-                              n.type === 'axis' ? '回転軸' : n.type === 'beam' ? '光源' : n.type === 'display' ? '映像面' : 'パーツ';
-                            return `<option value="${escapeXml(n.id)}" ${n.id === customTarget?.id ? 'selected' : ''}>${escapeXml(n.safeName)} (${tLbl})</option>`;
-                          })
-                          .join('')
-                      : isMoving
-                        ? `
-                    <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                    <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
-                    <option value="yoke" ${effectiveRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
-                    <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
-                  `
-                        : hasTilt && isPixel
-                          ? `
-                    <option value="root" ${effectiveRole !== 'head' ? 'selected' : ''}>Base (土台・共通)</option>
-                    <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
-                  `
-                          : hasTilt
-                            ? `
-                    <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                    <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
-                    <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
-                  `
-                            : isPixel
-                              ? `<option value="root" selected>Body (本体・共通)</option>`
-                              : `
-                    <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
-                    <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Body (本体)</option>
-                  `
-                  }
-                </select>
-                <label class="inline-label" title="0〜${maxDmx}">Highlight:
-                  <input type="number" min="0" max="${maxDmx}" data-ch-hl="${ch.id}" value="${ch.highlightVal ?? 0}" style="width: ${res === 2 ? 70 : 56}px;" />
-                </label>
-              `
-              }
-            </div>
-            <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:up" title="1つ前へ移動">↑</button>
-              <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:down" title="1つ後ろへ移動">↓</button>
-              <button type="button" class="btn btn-sm" data-dup-ch="${ch.id}" title="このチャンネルを末尾に複製">複製</button>
-              ${
-                isReserved
-                  ? `<button type="button" class="btn btn-sm" data-toggle-reserved="${ch.id}:enable">機能を設定する</button>`
-                  : `
-                <button type="button" class="btn btn-sm" data-toggle-reserved="${ch.id}:reserve">未使用にする</button>
-                <button type="button" class="btn btn-sm" data-add-func="${ch.id}">+ レンジ分割</button>
-              `
-              }
-              <button type="button" class="btn btn-sm btn-danger" data-del-ch="${ch.id}">削除</button>
-            </div>
-          </div>
-          ${
-            isReserved
-              ? ''
-              : `
-          <div class="dmx-channel-subhead">
-            <label class="inline-label" title="Grand/Group マスターフェーダーとの連動">Master:
-              <select data-ch-master="${ch.id}" class="select-compact">
-                <option value="None" ${(!ch.master || ch.master === 'None') ? 'selected' : ''}>None</option>
-                <option value="Grand" ${ch.master === 'Grand' ? 'selected' : ''}>Grand</option>
-                <option value="Group" ${ch.master === 'Group' ? 'selected' : ''}>Group</option>
-              </select>
-            </label>
-            <label class="inline-label" title="オンにするとフェードせず即座に切り替わります (Snap)">
-              <input type="checkbox" data-ch-snap="${ch.id}" ${ch.snap ? 'checked' : ''} />Snap（即切替）
-            </label>
-          </div>
-          `
-          }
-
-          <div class="dmx-channel-body">
-            ${
-              isReserved
-                ? '<span class="hint-text" style="margin: 0;">機能を書き込まずにチャンネル番号のみ確保しています（GDTF出力時は NoFeature として扱われます）。</span>'
-                : sortedFuncs.map((fn, fIdx) => renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, channels)).join('')
-            }
-          </div>
+        <div class="ch-master-row ${isSelected ? 'selected' : ''}" data-select-ch="${escapeXml(ch.id)}" role="button" tabindex="0">
+          <span class="mono" style="font-weight: 700;">CH ${chEnd}</span>
+          <span class="ch-master-attr ${isReserved ? 'is-unused' : ''}">${escapeXml(primaryLabel)}</span>
+          <span class="mono ch-master-meta">${res === 2 ? '16bit' : '8bit'}</span>
+          <span class="ch-master-meta">${escapeXml(partLabel)}</span>
+          <span class="ch-master-actions">
+            <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:up" title="前へ">↑</button>
+            <button type="button" class="btn btn-sm" data-move-ch="${ch.id}:down" title="後ろへ">↓</button>
+            <button type="button" class="btn btn-sm" data-dup-ch="${ch.id}" title="複製">複製</button>
+            <button type="button" class="btn btn-sm btn-danger" data-del-ch="${ch.id}" title="削除">×</button>
+          </span>
         </div>
       `;
     })
     .join('');
+
+  const activeCh = sorted.find((c) => c.id === selectedChannelId) || sorted[0];
+  const res = activeCh.resolution === 2 ? 2 : 1;
+  const maxDmx = res === 2 ? 65535 : 255;
+  const chEnd = res === 2 ? `${activeCh.offset},${activeCh.offset + 1}` : `${activeCh.offset}`;
+  const sortedFuncs = [...(activeCh.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+  const isReserved = sortedFuncs.length === 1 && sortedFuncs[0].attribute === 'NoFeature';
+  const customTarget = isCustom && customTree ? resolveCustomChannelTargetNode(project, activeCh, customTree) : null;
+  const effectiveRole = project && !isCustom ? resolveEffectiveGeometryRole(project, activeCh.geometryRole) : activeCh.geometryRole;
+  const primaryLabel = isReserved ? '未使用' : sortedFuncs[0]?.attribute || '未設定';
+  const hasAdvChOpts = (activeCh.master && activeCh.master !== 'None') || Boolean(activeCh.snap);
+
+  const detailCardHtml = `
+    <div class="ch-detail-header-label">選択中チャンネルの編集（上の行をクリックして切替）</div>
+    <div class="dmx-channel-card" data-ch-card="${activeCh.id}">
+      <div class="dmx-channel-head">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <strong class="mono ch-title-label">CH ${chEnd}</strong>
+          <span class="ch-primary-badge">${escapeXml(primaryLabel)}</span>
+          <label class="inline-label">開始:
+            <input type="number" min="1" max="512" data-ch-offset="${activeCh.id}" value="${activeCh.offset}" style="width: 58px;" />
+          </label>
+          <select data-ch-res="${activeCh.id}" class="select-compact">
+            <option value="1" ${res !== 2 ? 'selected' : ''}>8 bit</option>
+            <option value="2" ${res === 2 ? 'selected' : ''}>16 bit</option>
+          </select>
+          ${
+            isReserved
+              ? ''
+              : `
+            <select data-ch-geom="${activeCh.id}" class="select-compact">
+              ${
+                isCustom && customTree
+                  ? customTree.resolvedList
+                      .map((n) => {
+                        const tLbl =
+                          n.type === 'axis' ? '回転軸' : n.type === 'beam' ? '光源' : n.type === 'display' ? '映像面' : 'パーツ';
+                        return `<option value="${escapeXml(n.id)}" ${n.id === customTarget?.id ? 'selected' : ''}>${escapeXml(n.safeName)} (${tLbl})</option>`;
+                      })
+                      .join('')
+                  : isMoving
+                    ? `
+                <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
+                <option value="yoke" ${effectiveRole === 'yoke' ? 'selected' : ''}>Yoke (Pan)</option>
+                <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+              `
+                    : hasTilt && isPixel
+                      ? `
+                <option value="root" ${effectiveRole !== 'head' ? 'selected' : ''}>Base (土台・共通)</option>
+                <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+              `
+                      : hasTilt
+                        ? `
+                <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Base (土台)</option>
+                <option value="head" ${effectiveRole === 'head' ? 'selected' : ''}>Head (Tilt)</option>
+              `
+                        : isPixel
+                          ? `<option value="root" selected>Body (本体・共通)</option>`
+                          : `
+                <option value="beam" ${effectiveRole === 'beam' ? 'selected' : ''}>Beam (発光部)</option>
+                <option value="root" ${effectiveRole === 'root' ? 'selected' : ''}>Body (本体)</option>
+              `
+              }
+            </select>
+            <label class="inline-label" title="テスト点灯時の値 Highlight (0〜${maxDmx})">点灯値:
+              <input type="number" min="0" max="${maxDmx}" data-ch-hl="${activeCh.id}" value="${activeCh.highlightVal ?? 0}" style="width: ${res === 2 ? 70 : 56}px;" />
+            </label>
+          `
+          }
+        </div>
+        <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+          ${
+            isReserved
+              ? `<button type="button" class="btn btn-sm" data-toggle-reserved="${activeCh.id}:enable">機能を設定</button>`
+              : `
+            <button type="button" class="btn btn-sm" data-toggle-reserved="${activeCh.id}:reserve">未使用に</button>
+            <button type="button" class="btn btn-sm" data-add-func="${activeCh.id}">+ 分割</button>
+          `
+          }
+        </div>
+      </div>
+
+      <div class="dmx-channel-body">
+        ${
+          isReserved
+            ? '<span class="hint-text" style="margin: 0;">機能を割り当てずにチャンネル番号だけ確保しています。</span>'
+            : `
+            ${sortedFuncs.map((fn, fIdx) => renderFunctionRow(activeCh, fn, fIdx, sortedFuncs, wheels, channels)).join('')}
+            <details ${hasAdvChOpts ? 'open' : ''} style="margin-top: 2px; font-size: 11px;">
+              <summary style="cursor: pointer; color: var(--text-muted);">
+                チャンネル詳細（マスター連動 / 即時切替）
+              </summary>
+              <div style="margin-top: 6px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <label class="inline-label" title="Grand/Group マスターフェーダーとの連動">Master:
+                  <select data-ch-master="${activeCh.id}" class="select-compact">
+                    <option value="None" ${(!activeCh.master || activeCh.master === 'None') ? 'selected' : ''}>なし (None)</option>
+                    <option value="Grand" ${activeCh.master === 'Grand' ? 'selected' : ''}>Grand</option>
+                    <option value="Group" ${activeCh.master === 'Group' ? 'selected' : ''}>Group</option>
+                  </select>
+                </label>
+                <label class="inline-label" title="オンにするとフェードせず即座に切り替わります (Snap)">
+                  <input type="checkbox" data-ch-snap="${activeCh.id}" ${activeCh.snap ? 'checked' : ''} />即切替 (Snap)
+                </label>
+              </div>
+            </details>
+            `
+        }
+      </div>
+    </div>
+  `;
+
+  return `
+    <div class="ch-master-list">${masterRowsHtml}</div>
+    ${detailCardHtml}
+  `;
 }
 
 function getWheelSlotDisplayInfos(wheel) {
@@ -492,11 +548,11 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
     <div class="func-row">
       <div class="func-row-grid">
         <label class="field">
-          <span class="field-label">Attribute (GDTF属性)</span>
+          <span class="field-label">機能の種類 (Attribute)</span>
           <input type="text" data-fn-attr="${ch.id}:${fn.id}" value="${escapeXml(fn.attribute)}" />
         </label>
         <label class="field">
-          <span class="field-label">機能ラベル (Name)</span>
+          <span class="field-label">表示名</span>
           <input type="text" data-fn-name="${ch.id}:${fn.id}" value="${escapeXml(fn.name)}" />
         </label>
         <label class="field">
@@ -504,7 +560,7 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
           <input type="number" min="0" max="${maxDmx}" data-fn-from="${ch.id}:${fn.id}" value="${fn.dmxFrom ?? 0}" ${fIdx === 0 ? 'readonly title="先頭機能は常に0から開始します"' : ''} />
         </label>
         <label class="field">
-          <span class="field-label">Default</span>
+          <span class="field-label">初期値</span>
           <input type="number" min="${rangeStart}" max="${rangeEnd}" title="有効範囲: ${rangeStart}〜${rangeEnd}" data-fn-def="${ch.id}:${fn.id}" value="${fn.defaultVal ?? rangeStart}" />
         </label>
         <label class="field">
@@ -594,7 +650,7 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
           ? `
         <details ${fn.modeMasterChannelId ? 'open' : ''} style="margin-top: 6px; font-size: 11px;">
           <summary style="cursor: pointer; color: var(--text-muted);">
-            連動条件 (ModeMaster): ${masterCh ? `CH${masterCh.offset} (${escapeXml(masterCh.functions?.[0]?.attribute || '')}) の ${fn.modeFrom ?? 0}〜${fn.modeTo ?? masterMax}` : 'なし（常時有効）'}
+            連動条件（別チャンネルで切り替え）: ${masterCh ? `CH${masterCh.offset} (${escapeXml(masterCh.functions?.[0]?.attribute || '')}) の ${fn.modeFrom ?? 0}〜${fn.modeTo ?? masterMax}` : 'なし（常時有効）'}
           </summary>
           <div style="margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <label class="inline-label">基準チャンネル:
@@ -626,7 +682,7 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
       }
       <details ${(fn.realFade > 0 || fn.realAcceleration > 0 || fn.originalAttribute) ? 'open' : ''} style="margin-top: 4px; font-size: 11px;">
         <summary style="cursor: pointer; color: var(--text-muted);">
-          詳細設定 (RealFade / RealAcceleration / OriginalAttribute)
+          詳細設定（フェード時間・加速時間・元の機能名）
         </summary>
         <div style="margin-top: 5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           <label class="inline-label" title="最小値から最大値までの実時間 [秒]（0 で省略）">RealFade [s]:
@@ -1041,6 +1097,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
       }
       if (isCustom) newCh.geometryId = roleOrNodeId;
       activeMode.channels.push(newCh);
+      selectedChannelId = newCh.id;
       actions.onSoftChange();
       actions.rerenderCurrentStep();
     });
@@ -1055,6 +1112,27 @@ function bindDmxEvents(container, project, activeMode, actions) {
   const findCh = (chId) => activeMode.channels.find((c) => c.id === chId);
   const findFn = (chId, fnId) => findCh(chId)?.functions?.find((f) => f.id === fnId);
 
+  container.querySelectorAll('[data-select-ch]').forEach((row) => {
+    const activate = () => {
+      const chId = row.getAttribute('data-select-ch');
+      if (chId && chId !== selectedChannelId) {
+        selectedChannelId = chId;
+        actions.rerenderCurrentStep();
+      }
+    };
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      activate();
+    });
+    row.addEventListener('keydown', (e) => {
+      if (e.target.closest('button')) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activate();
+      }
+    });
+  });
+
   container.querySelectorAll('[data-ch-offset]').forEach((el) => {
     el.addEventListener('input', () => {
       const ch = findCh(el.getAttribute('data-ch-offset'));
@@ -1065,8 +1143,15 @@ function bindDmxEvents(container, project, activeMode, actions) {
         if (titleEl) {
           titleEl.textContent = ch.resolution === 2 ? `CH ${ch.offset},${ch.offset + 1}` : `CH ${ch.offset}`;
         }
+        const masterRow = container.querySelector(`[data-select-ch="${ch.id}"] .mono`);
+        if (masterRow) {
+          masterRow.textContent = ch.resolution === 2 ? `CH ${ch.offset}-${ch.offset + 1}` : `CH ${ch.offset}`;
+        }
         actions.onSoftChange();
       }
+    });
+    el.addEventListener('change', () => {
+      actions.rerenderCurrentStep();
     });
   });
 
@@ -1285,6 +1370,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
         })),
       };
       activeMode.channels.push(clone);
+      selectedChannelId = clone.id;
       actions.onSoftChange();
       actions.rerenderCurrentStep();
       actions.showToast(`CH ${nextOffset} にチャンネルを複製しました`);
@@ -1790,11 +1876,12 @@ function renderRelationsSectionHtml(activeMode) {
       .join('');
 
   return `
-    <details ${relations.length > 0 ? 'open' : ''} style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
-      <summary style="cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text);">
-        高度な連動: Relations (Multiply / Override) — ${relations.length} 件
+    <details class="advanced-fold" ${relations.length > 0 ? 'open' : ''} style="margin-top: 12px;">
+      <summary>
+        高度な連動設定: Relations (Multiply / Override) — ${relations.length} 件
       </summary>
-      <p class="hint-text" style="margin-top: 6px;">Master チャンネルの値で Follower 機能を乗算（Multiply）または上書き（Override）します。</p>
+      <div class="advanced-fold-body">
+      <p class="hint-text" style="margin-top: 0;">Master チャンネルの値で Follower 機能を乗算（Multiply）または上書き（Override）します。</p>
       <div style="margin-bottom: 6px;">
         <button type="button" class="btn btn-sm" id="btnAddRelation">+ Relation 追加</button>
       </div>
@@ -1818,6 +1905,7 @@ function renderRelationsSectionHtml(activeMode) {
       `,
         )
         .join('')}
+      </div>
     </details>
   `;
 }
@@ -1874,6 +1962,7 @@ function renderAttrSearchResults(container, project, activeMode, actions) {
       const newCh = createSimpleChannel(nextOffset, resolvedAttr, isCustom ? 'beam' : roleOrNodeId, 1, 0, 0, 0, 1);
       if (isCustom) newCh.geometryId = roleOrNodeId;
       activeMode.channels.push(newCh);
+      selectedChannelId = newCh.id;
       actions.onSoftChange();
       actions.rerenderCurrentStep();
     });

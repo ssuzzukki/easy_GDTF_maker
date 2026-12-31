@@ -24,21 +24,22 @@
     </div>
     <div class="header-actions">
       <label class="inline-label">
-        サンプル読込:
+        サンプル:
         <select id="samplePresetSelect" class="select-compact">
-          <option value="">-- 選択してください --</option>
-          <option value="sample_led_par_7ch">汎用 LED パーライト (7ch)</option>
-          <option value="sample_moving_spot_14ch">汎用 ムービングスポット (14ch)</option>
-          <option value="sample_wash_bar_tilt_pixel">汎用 LED ウォッシャーバー (チルト・8ピクセル)</option>
+          <option value="">選ぶ...</option>
+          <option value="sample_led_par_7ch">LED パーライト (7ch)</option>
+          <option value="sample_moving_spot_14ch">ムービングスポット (14ch)</option>
+          <option value="sample_wash_bar_tilt_pixel">ウォッシャーバー (8px)</option>
         </select>
       </label>
-      <button id="btnSaveJson" type="button" class="btn">プロジェクト保存(.json)</button>
-      <label class="btn btn-file">
-        読込(.json)
+      <span class="header-divider" aria-hidden="true"></span>
+      <button id="btnSaveJson" type="button" class="btn" title="編集中のデータを保存 (Ctrl+S)">保存</button>
+      <label class="btn btn-file" title="保存した .json プロジェクトを開きます">
+        開く
         <input id="inputLoadJson" type="file" accept=".json,application/json" hidden />
       </label>
       <label class="btn btn-file" title=".gdtf ファイルを読み取り専用ビューアで確認します">
-        GDTF確認(.gdtf)
+        GDTF確認
         <input id="inputInspectGdtf" type="file" accept=".gdtf,application/zip" hidden />
       </label>
       <button id="btnResetProject" type="button" class="btn btn-danger">初期化</button>
@@ -49,10 +50,10 @@
     <!-- 左ペイン：4ステップ入力 -->
     <section class="left-pane">
       <nav class="step-tabs" aria-label="作成ステップ">
-        <button type="button" class="step-tab active" data-step="1">1. 機材・基本情報</button>
-        <button type="button" class="step-tab" data-step="2">2. 3Dモデル・光</button>
-        <button type="button" class="step-tab" data-step="3">3. ホイール・DMX</button>
-        <button type="button" class="step-tab" data-step="4">4. 確認・書き出し</button>
+        <button type="button" class="step-tab active" data-step="1">1. 基本情報</button>
+        <button type="button" class="step-tab" data-step="2">2. 形と光</button>
+        <button type="button" class="step-tab" data-step="3">3. DMX設定</button>
+        <button type="button" class="step-tab" data-step="4">4. 書き出し</button>
       </nav>
       <div id="stepContent" class="step-content"></div>
     </section>
@@ -61,7 +62,7 @@
     <aside class="right-pane">
       <div class="preview-panel">
         <div class="panel-header">
-          <span class="panel-title">3Dプレビュー（中ドラッグ:回転 / Shift+中:移動 / ホイール:拡大）</span>
+          <span class="panel-title">3Dプレビュー <span class="panel-hint">中ドラッグ:回転 / ホイール:拡大</span></span>
           <div class="view-btn-group">
             <button type="button" class="btn btn-sm" data-view-preset="front">正面</button>
             <button type="button" class="btn btn-sm" data-view-preset="side">側面</button>
@@ -90,8 +91,8 @@
 
       <div class="inspector-panel">
         <div class="inspector-tabs">
-          <button type="button" class="inspector-tab active" data-inspector="dmx">チャンネル早見表</button>
-          <button type="button" class="inspector-tab" data-inspector="xml">description.xml プレビュー</button>
+          <button type="button" class="inspector-tab active" data-inspector="dmx">DMX 早見表</button>
+          <button type="button" class="inspector-tab" data-inspector="xml">XML（上級者向け）</button>
         </div>
         <div id="inspectorBody" class="inspector-body"></div>
       </div>

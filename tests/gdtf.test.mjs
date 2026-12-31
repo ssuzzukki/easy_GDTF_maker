@@ -1923,3 +1923,26 @@ test('cloneDmxMode remaps ModeMaster/Relations IDs, moveWheelSlot updates WheelS
   assert.ok(res.errors.some((e) => e.includes('WheelSlotIndex (5)')));
   assert.ok(res.warnings.some((w) => w.includes('DMXFrom (0/1)')));
 });
+
+test('validator catches duplicate pixelChannels attributes and warns on unbundled Display.Texture', () => {
+  const pxProj = createDefaultProject('led_tape_pixel');
+  pxProj.pixelConfig.pixelChannels = [
+    { attribute: 'ColorAdd_R', defaultVal: 255, highlightVal: 255 },
+    { attribute: 'ColorAdd_R', defaultVal: 255, highlightVal: 255 },
+  ];
+  const vPx = validateProject(pxProj, 100);
+  assert.equal(vPx.isValid, false);
+  assert.ok(vPx.errors.some((e) => e.includes('ColorAdd_R') && e.includes('重複')));
+
+  const customProj = createDefaultProject('custom');
+  const body = customProj.customConfig.nodes[0];
+  const disp = createCustomNode('display', {
+    id: 'n_disp_tex',
+    name: 'Panel1',
+    parentId: body.id,
+    display: { textureName: 'panel_tex.png' },
+  });
+  customProj.customConfig.nodes.push(disp);
+  const vCustom = validateProject(customProj, 100);
+  assert.ok(vCustom.warnings.some((w) => w.includes('panel_tex.png') && w.includes('自動同梱されません')));
+});

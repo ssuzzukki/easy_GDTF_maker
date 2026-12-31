@@ -31,8 +31,12 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
   const safeThumbUrl = sanitizeImageDataUrl(project.thumbnailDataUrl);
 
   container.innerHTML = `
+    <div class="step-guide">
+      <span>エラーがなければそのまま `.gdtf` をダウンロードできます。まずは「確認ビューアで検証」もおすすめです。</span>
+    </div>
+
     <div class="section-box">
-      <h2 class="section-title">1. 設定チェック（バリデーション）</h2>
+      <h2 class="section-title">1. 自動チェック結果</h2>
       <ul class="alert-list">
         ${
           result.errors.length === 0 && result.warnings.length === 0
@@ -109,7 +113,7 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     </div>
 
     <div class="step-footer">
-      <button type="button" class="btn" data-go-step="3">← 戻る（ホイール・DMX）</button>
+      <button type="button" class="btn" data-go-step="3">← 戻る（DMX設定）</button>
       <span></span>
     </div>
   `;
