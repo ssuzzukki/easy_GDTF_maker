@@ -329,32 +329,7 @@ export class GdtfViewerModal {
       )
       .join('');
 
-    const relSection =
-      (mode.relations || []).length > 0
-        ? `
-      <div class="section-box">
-        <h3 class="section-title">Relations (${mode.relations.length})</h3>
-        <table class="data-table">
-          <thead><tr><th>Name</th><th>Master</th><th>Follower</th><th style="width:90px;">Type</th></tr></thead>
-          <tbody>
-            ${mode.relations
-              .map(
-                (r) => `
-              <tr>
-                <td class="mono">${escapeXml(r.name || '-')}</td>
-                <td class="mono">${escapeXml(r.master || '-')}</td>
-                <td class="mono">${escapeXml(r.follower || '-')}</td>
-                <td class="mono">${escapeXml(r.type || '-')}</td>
-              </tr>`,
-              )
-              .join('')}
-          </tbody>
-        </table>
-      </div>`
-        : '';
-
     return `
-      ${relSection}
       <div class="section-box">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
