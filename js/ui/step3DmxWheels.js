@@ -50,6 +50,10 @@ export function selectChannelById(chId) {
   selectedChannelId = chId || '';
 }
 
+export function getSelectedChannelId() {
+  return selectedChannelId;
+}
+
 export function resetStep3UiState() {
   activeModeIndex = 0;
   selectedChannelId = '';
@@ -151,7 +155,11 @@ export function renderStep3(container, project, actions) {
       <!-- 機能パレット -->
       <div style="margin-bottom: 10px;">
         <div class="field-label" style="margin-bottom: 5px;">
-          ${isPixel ? '共通チャンネルを追加（先頭 ch に追加）' : 'よく使う機能を追加（クリックで次の空き ch に追加）'}
+          ${
+            isPixel
+              ? `共通チャンネルを追加（次は <span class="mono">CH ${getNextFreeOffset(activeMode.channels)}</span>）`
+              : `よく使う機能を追加（クリックで <span class="mono">CH ${getNextFreeOffset(activeMode.channels)}</span> に追加）`
+          }
         </div>
         <div class="palette-grid">
           ${FUNCTION_PALETTE.map(
@@ -407,10 +415,14 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
       const isSelected = ch.id === selectedChannelId;
       const issueMsg = getChannelIssue(ch);
       const issueDot = issueMsg ? `<span class="ch-issue-dot" title="${escapeXml(issueMsg)}"></span>` : '';
+      const hasWheelLink = sortedFuncs.some((f) => Boolean(f.wheelId));
+      const hasModeMasterLink = sortedFuncs.some((f) => Boolean(f.modeMasterChannelId));
+      const wheelChip = hasWheelLink ? '<span class="ch-mini-chip" title="ホイール連動あり">W</span>' : '';
+      const mmChip = hasModeMasterLink ? '<span class="ch-mini-chip" title="ModeMaster連動あり">連動</span>' : '';
       return `
         <div class="ch-master-row ${isSelected ? 'selected' : ''}" data-select-ch="${escapeXml(ch.id)}" role="button" tabindex="0">
           <span class="mono" style="font-weight: 700;">CH ${chEnd}</span>
-          <span class="ch-master-attr ${isReserved ? 'is-unused' : ''}">${escapeXml(primaryLabel)}${issueDot}</span>
+          <span class="ch-master-attr ${isReserved ? 'is-unused' : ''}">${escapeXml(primaryLabel)}${wheelChip}${mmChip}${issueDot}</span>
           <span class="mono ch-master-meta">${res === 2 ? '16bit' : '8bit'}</span>
           <span class="ch-master-meta">${escapeXml(partLabel)}</span>
           <span class="ch-master-actions">
@@ -1064,6 +1076,7 @@ function bindDmxEvents(container, project, activeMode, actions) {
   container.querySelectorAll('[data-select-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeModeIndex = Number(btn.getAttribute('data-select-mode'));
+      selectedChannelId = '';
       actions.onModeSelectionChanged?.();
       actions.rerenderCurrentStep();
     });

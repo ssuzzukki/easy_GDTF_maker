@@ -32,6 +32,7 @@ import {
   renderStep3,
   resetStep3UiState,
   selectChannelById,
+  getSelectedChannelId,
   setActiveModeIndex,
   getActiveModeIndex,
 } from './ui/step3DmxWheels.js';
@@ -63,9 +64,11 @@ const actions = {
     currentStep = step;
     updateStepTabs();
     renderCurrentStep();
+    if (currentInspector === 'dmx') refreshInspector();
   },
   rerenderCurrentStep() {
     renderCurrentStep();
+    if (currentInspector === 'dmx') refreshInspector();
   },
   switchTemplate(tplId) {
     if (!window.confirm('テンプレートを切り替えると、現在の 3D パーツ・DMX 設定が初期化されます。続けますか？')) {
@@ -438,9 +441,9 @@ function refreshInspector() {
 
   const statusBadge =
     valRes.errors.length > 0
-      ? `<span class="badge badge-danger">エラー ${valRes.errors.length}</span>`
+      ? `<button type="button" class="btn btn-sm btn-danger" id="btnInspectorGoStep4">エラー ${valRes.errors.length} → 確認</button>`
       : valRes.warnings.length > 0
-        ? `<span class="badge warn">注意 ${valRes.warnings.length}</span>`
+        ? `<button type="button" class="btn btn-sm" id="btnInspectorGoStep4" style="border-color: var(--warn); color: #f3c46b;">注意 ${valRes.warnings.length}</button>`
         : '<span class="badge badge-ok">問題なし</span>';
 
   const modeIdx = Math.min(getActiveModeIndex(), Math.max(0, modes.length - 1));
@@ -462,8 +465,9 @@ function refreshInspector() {
       const roleLabel = isCustom
         ? resolveCustomChannelTargetNode(project, ch, customTree)?.safeName || 'Body'
         : resolveEffectiveGeometryRole(project, ch.geometryRole);
+      const isActiveRow = currentStep === 3 && ch.id === getSelectedChannelId();
       return `
-        <tr class="inspector-dmx-row" data-jump-ch="${escapeXml(ch.id)}" title="クリックして Step 3 でこのチャンネルを編集">
+        <tr class="inspector-dmx-row ${isActiveRow ? 'active' : ''}" data-jump-ch="${escapeXml(ch.id)}" title="クリックして Step 3 でこのチャンネルを編集">
           <td class="mono num-cell">${chLabel}</td>
           <td class="mono">${escapeXml(roleLabel)}</td>
           <td>${escapeXml(fnSummary)}</td>
@@ -509,6 +513,10 @@ function refreshInspector() {
     setActiveModeIndex(Number(e.target.value));
     refreshInspector();
     if (currentStep === 3) renderCurrentStep();
+  });
+
+  inspectorBodyEl.querySelector('#btnInspectorGoStep4')?.addEventListener('click', () => {
+    actions.goToStep(4);
   });
 
   inspectorBodyEl.querySelectorAll('[data-jump-ch]').forEach((row) => {

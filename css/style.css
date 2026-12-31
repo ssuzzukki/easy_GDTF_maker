@@ -241,6 +241,27 @@ body {
   background: var(--panel-alt);
 }
 
+.inspector-dmx-row.active td {
+  background: var(--accent-soft);
+}
+
+.inspector-dmx-row.active td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ch-mini-chip {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  background: var(--panel-alt);
+  vertical-align: middle;
+}
+
 .part-summary-row {
   display: flex;
   align-items: center;
