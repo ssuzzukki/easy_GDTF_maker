@@ -34,6 +34,7 @@ import {
 } from '../gdtf/sanitize.js';
 
 let activeModeIndex = 0;
+let lastRenderedModeIndex = -1;
 let selectedChannelId = '';
 let channelFilterQuery = '';
 let attrSearchQuery = '';
@@ -57,6 +58,7 @@ export function getSelectedChannelId() {
 
 export function resetStep3UiState() {
   activeModeIndex = 0;
+  lastRenderedModeIndex = -1;
   selectedChannelId = '';
   channelFilterQuery = '';
   attrSearchQuery = '';
@@ -101,11 +103,13 @@ function pickCustomTargetNodeId(project, attrName, channels = []) {
 }
 
 export function renderStep3(container, project, actions) {
-  const prevMasterScroll = container.querySelector('.ch-master-list')?.scrollTop || 0;
   if (!project.dmxModes || project.dmxModes.length === 0) {
     project.dmxModes = [{ id: 'mode_1', name: 'Standard', channels: [] }];
   }
   if (activeModeIndex >= project.dmxModes.length) activeModeIndex = 0;
+  const sameMode = lastRenderedModeIndex === activeModeIndex;
+  const prevMasterScroll = sameMode ? container.querySelector('.ch-master-list')?.scrollTop || 0 : 0;
+  lastRenderedModeIndex = activeModeIndex;
   const activeMode = project.dmxModes[activeModeIndex];
   const isCustom = isCustomProject(project);
   const isPixel = !isCustom && isPixelProject(project);
@@ -247,8 +251,14 @@ export function renderStep3(container, project, actions) {
   renderAttrSearchResults(container, project, activeMode, actions);
 
   const nextMasterList = container.querySelector('.ch-master-list');
-  if (nextMasterList && prevMasterScroll > 0) {
-    nextMasterList.scrollTop = prevMasterScroll;
+  if (nextMasterList) {
+    if (prevMasterScroll > 0) {
+      nextMasterList.scrollTop = prevMasterScroll;
+    }
+    const selRow = nextMasterList.querySelector('.ch-master-row.selected');
+    if (selRow && typeof selRow.scrollIntoView === 'function') {
+      selRow.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   container.querySelectorAll('[data-go-step]').forEach((btn) => {
