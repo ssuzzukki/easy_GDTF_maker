@@ -891,6 +891,37 @@ export function runImportedGdtfChecks(parsed, options = {}) {
     errors.push(`Geometry 名が重複しています: ${[...new Set(parsed.duplicateGeometryNames)].join(', ')}`);
   }
 
+  // GeometryReference 循環参照チェック（例: A -> R1 -> B -> R2 -> A）
+  const geomByNameForCycle = new Map();
+  for (const g of parsed.allGeometriesFlat) {
+    if (g.name && !geomByNameForCycle.has(g.name)) geomByNameForCycle.set(g.name, g);
+  }
+  const reportedCycles = new Set();
+  const checkGeomRefCycle = (node, stack, depth = 0) => {
+    if (!node || depth > 32) return;
+    const nextStack = node.name ? new Set(stack).add(node.name) : stack;
+    if (node.tag === 'GeometryReference' && node.referencedGeometry) {
+      if (nextStack.has(node.referencedGeometry)) {
+        const msg = `${node.name || 'GeometryReference'} -> ${node.referencedGeometry}`;
+        if (!reportedCycles.has(msg)) {
+          reportedCycles.add(msg);
+          errors.push(`GeometryReference が循環参照になっています: ${msg}`);
+        }
+        return;
+      }
+      const target = geomByNameForCycle.get(node.referencedGeometry);
+      if (target) {
+        checkGeomRefCycle(target, nextStack, depth + 1);
+      }
+    }
+    for (const c of node.children || []) {
+      checkGeomRefCycle(c, nextStack, depth + 1);
+    }
+  };
+  for (const g of parsed.geometries || []) {
+    checkGeomRefCycle(g, new Set(), 0);
+  }
+
   // XSD xs:unique 名前の重複チェック（Model / Wheel / Emitter / DMXMode / LogicalChannel内 ChannelFunction）
   const findDuplicates = (names) => {
     const seen = new Set();

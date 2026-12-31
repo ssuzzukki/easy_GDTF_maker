@@ -2064,3 +2064,28 @@ test('xmlBuilder clamps invalid/negative Weight and Beam optical properties safe
   assert.ok(xml.includes('ThrowRatio="1.5"'));
   assert.ok(xml.includes('RectangleRatio="1.7778"'));
 });
+
+test('importer flags circular GeometryReference cycles as an error', () => {
+  const cycXml = `<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="Cyc" Manufacturer="T" FixtureTypeID="00000000-0000-4000-8000-000000000001">
+    <Geometries>
+      <Geometry Name="A"><GeometryReference Name="R1" Geometry="B" /></Geometry>
+      <Geometry Name="B"><GeometryReference Name="R2" Geometry="A" /></Geometry>
+    </Geometries>
+    <DMXModes>
+      <DMXMode Name="M1" Geometry="A">
+        <DMXChannels>
+          <DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="A">
+            <LogicalChannel Attribute="Dimmer"><ChannelFunction Attribute="Dimmer" DMXFrom="0/1" Default="0/1" /></LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>`;
+  const parsed = parseGdtfDescriptionXml(cycXml);
+  const res = runImportedGdtfChecks(parsed);
+  assert.equal(res.isValid, false);
+  assert.ok(res.errors.some((e) => e.includes('循環参照')));
+});
