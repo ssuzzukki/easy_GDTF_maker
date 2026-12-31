@@ -2,21 +2,16 @@
  * main.js
  * easy_GDTF_maker エントリーポイント：
  * - 属性辞書 JSON 読み込み
- * - 状態（Project）と 4ステップUI / 3Dプレビュー / 右ペインインスペクタの同期
+ * - 状態（Project）と 4ステップUI / 3Dプレビューの同期
  */
 
 import { loadAttributeDictionary } from './gdtf/attributeResolver.js';
-import { buildGdtfDescriptionXml } from './gdtf/xmlBuilder.js';
 import {
-  getEffectivePixelCount,
   hasTiltAxis,
   isCustomProject,
-  isPixelProject,
-  resolveCustomChannelTargetNode,
   resolveCustomNodes,
-  resolveEffectiveGeometryRole,
 } from './gdtf/modelBuilder.js';
-import { escapeXml, sanitizeArchiveFileNamePart } from './gdtf/sanitize.js';
+import { sanitizeArchiveFileNamePart } from './gdtf/sanitize.js';
 import { validateProject } from './gdtf/validator.js';
 import {
   createDefaultProject,
@@ -31,10 +26,6 @@ import { renderStep2 } from './ui/step2Models.js';
 import {
   renderStep3,
   resetStep3UiState,
-  selectChannelById,
-  getSelectedChannelId,
-  setActiveModeIndex,
-  getActiveModeIndex,
 } from './ui/step3DmxWheels.js';
 import { renderStep4 } from './ui/step4Export.js';
 import { GdtfViewerModal } from './ui/gdtfViewerModal.js';
@@ -42,7 +33,6 @@ import { inspectGdtfPackage } from './gdtf/importer.js';
 
 let project = loadDraftFromStorage() || createDefaultProject('static_par');
 let currentStep = 1;
-let currentInspector = 'dmx';
 let totalVertexCount = 0;
 let preview3d = null;
 let rebuildTimer = null;
@@ -52,7 +42,6 @@ let hasWarnedStorageQuota = false;
 let gdtfViewerModal = null;
 
 const stepContentEl = document.getElementById('stepContent');
-const inspectorBodyEl = document.getElementById('inspectorBody');
 const vertexBadgeEl = document.getElementById('vertexBadge');
 const movingTestControlsEl = document.getElementById('movingTestControls');
 const testPanControlEl = document.getElementById('testPanControl');
@@ -64,11 +53,11 @@ const actions = {
     currentStep = step;
     updateStepTabs();
     renderCurrentStep();
-    if (currentInspector === 'dmx') refreshInspector();
+    syncStep4StatusBadge();
   },
   rerenderCurrentStep() {
     renderCurrentStep();
-    if (currentInspector === 'dmx') refreshInspector();
+    syncStep4StatusBadge();
   },
   switchTemplate(tplId) {
     if (!window.confirm('テンプレートを切り替えると、現在の 3D パーツ・DMX 設定が初期化されます。続けますか？')) {
@@ -90,7 +79,7 @@ const actions = {
     onProjectChanged(true, { resetTarget: false });
   },
   onModeSelectionChanged() {
-    refreshInspector();
+    syncStep4StatusBadge();
   },
   captureThumbnail() {
     return preview3d ? preview3d.captureThumbnailDataUrl(256) : '';
@@ -104,7 +93,7 @@ const actions = {
   async reloadAttributeDictionary() {
     try {
       await loadAttributeDictionary('./data/gdtf-attributes.json');
-      refreshInspector();
+      syncStep4StatusBadge();
       renderCurrentStep();
       showToast('GDTF 属性辞書を再読み込みしました');
     } catch (err) {
@@ -139,13 +128,19 @@ async function init() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       saveProjectJson();
+    } else if (e.key === 'Escape') {
+      const fileMenuEl = document.getElementById('headerFileMenu');
+      if (fileMenuEl?.open) {
+        fileMenuEl.open = false;
+        fileMenuEl.querySelector('summary')?.focus();
+      }
     }
   });
 
   updateStepTabs();
   renderCurrentStep();
   await refresh3DPreview({ resetTarget: true });
-  refreshInspector();
+  syncStep4StatusBadge();
   syncMovingControlsVisibility();
 }
 
@@ -159,6 +154,15 @@ function bindHeaderControls() {
     if (fileMenuEl?.open && !fileMenuEl.contains(e.target)) {
       closeFileMenu();
     }
+  });
+
+  document.querySelectorAll('.header-menu label.header-menu-item').forEach((label) => {
+    label.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        label.querySelector('input[type="file"]')?.click();
+      }
+    });
   });
 
   document.getElementById('btnHeaderGoExport')?.addEventListener('click', () => {
@@ -234,18 +238,6 @@ function bindTabs() {
   document.querySelectorAll('.step-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       actions.goToStep(Number(btn.getAttribute('data-step')));
-    });
-  });
-
-  document.querySelectorAll('.inspector-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      currentInspector = btn.getAttribute('data-inspector');
-      document.querySelectorAll('.inspector-tab').forEach((b) => {
-        const isActive = b.getAttribute('data-inspector') === currentInspector;
-        b.classList.toggle('active', isActive);
-        b.setAttribute('aria-selected', String(isActive));
-      });
-      refreshInspector();
     });
   });
 }
@@ -359,7 +351,7 @@ function onProjectChanged(rebuild3D, { resetTarget = false } = {}) {
   syncDocumentTitle();
   scheduleDraftSave();
   syncMovingControlsVisibility();
-  refreshInspector();
+  syncStep4StatusBadge();
   if (rebuild3D) {
     clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(() => {
@@ -434,131 +426,6 @@ function syncStep4StatusBadge(valRes) {
     badgeHtml = '<span class="step-status-badge ok">OK</span>';
   }
   tab4.innerHTML = `4. 書き出し${badgeHtml}`;
-}
-
-function refreshInspector() {
-  const valRes = validateProject(project, totalVertexCount);
-  syncStep4StatusBadge(valRes);
-  if (!inspectorBodyEl) return;
-  const prevScrollTop = inspectorBodyEl.scrollTop;
-  if (currentInspector === 'xml') {
-    const { xml } = buildGdtfDescriptionXml(project);
-    inspectorBodyEl.innerHTML = `
-      <div class="inspector-toolbar">
-        <span class="hint-text" style="margin: 0;">GDTF 1.2 description.xml（リアルタイム生成）</span>
-        <button type="button" class="btn btn-sm" id="btnCopyInspectorXml">XMLをコピー</button>
-      </div>
-      <pre class="xml-pre">${escapeXml(xml)}</pre>
-    `;
-    inspectorBodyEl.scrollTop = prevScrollTop;
-    inspectorBodyEl.querySelector('#btnCopyInspectorXml')?.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(xml);
-        showToast('description.xml をクリップボードにコピーしました');
-      } catch {
-        showToast('コピーに失敗しました（ブラウザ権限をご確認ください）');
-      }
-    });
-    return;
-  }
-
-  // DMX チャンネル早見表
-  const modes = project.dmxModes || [];
-  if (modes.length === 0) {
-    inspectorBodyEl.innerHTML = '<p class="hint-text">DMX モードがありません</p>';
-    return;
-  }
-
-  const statusBadge =
-    valRes.errors.length > 0
-      ? `<button type="button" class="btn btn-sm btn-danger" id="btnInspectorGoStep4">エラー ${valRes.errors.length} → 確認</button>`
-      : valRes.warnings.length > 0
-        ? `<button type="button" class="btn btn-sm" id="btnInspectorGoStep4" style="border-color: var(--warn); color: #f3c46b;">注意 ${valRes.warnings.length}</button>`
-        : '<span class="badge badge-ok">問題なし</span>';
-
-  const modeIdx = Math.min(getActiveModeIndex(), Math.max(0, modes.length - 1));
-  const mode = modes[modeIdx];
-  const isCustom = isCustomProject(project);
-  const customTree = isCustom ? resolveCustomNodes(project) : null;
-  const sorted = [...(mode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
-  const rows = sorted
-    .map((ch) => {
-      const chLabel = ch.resolution === 2 ? `${ch.offset}-${ch.offset + 1}` : `${ch.offset}`;
-      const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
-      const fnSummary = sortedFuncs
-        .map((f) =>
-          f.attribute === 'NoFeature'
-            ? '未使用 (NoFeature)'
-            : `${f.attribute}${sortedFuncs.length > 1 ? `(${f.dmxFrom}~)` : ''}`,
-        )
-        .join(' / ');
-      const roleLabel = isCustom
-        ? resolveCustomChannelTargetNode(project, ch, customTree)?.safeName || 'Body'
-        : resolveEffectiveGeometryRole(project, ch.geometryRole);
-      const isActiveRow = currentStep === 3 && ch.id === getSelectedChannelId();
-      return `
-        <tr class="inspector-dmx-row ${isActiveRow ? 'active' : ''}" data-jump-ch="${escapeXml(ch.id)}" title="クリックして Step 3 でこのチャンネルを編集">
-          <td class="mono num-cell">${chLabel}</td>
-          <td class="mono">${escapeXml(roleLabel)}</td>
-          <td>${escapeXml(fnSummary)}</td>
-          <td class="mono num-cell">${sortedFuncs[0]?.defaultVal ?? 0}</td>
-        </tr>
-      `;
-    })
-    .join('');
-
-  let pixelNote = '';
-  if (!isCustom && isPixelProject(project)) {
-    const pxCount = getEffectivePixelCount(project);
-    const pxAttrs = (project.pixelConfig?.pixelChannels || []).map((p) => p.attribute).join(', ');
-    pixelNote = `<p class="hint-text" style="margin-top: 6px;">＋ ピクセル部: <strong>${escapeXml(pxAttrs)}</strong> × ${pxCount} ピクセル（自動展開）</p>`;
-  }
-
-  inspectorBodyEl.innerHTML = `
-    <div class="inspector-toolbar">
-      <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="font-size: 11px; color: var(--text-muted);">モード:</span>
-        <select id="inspectorModeSelect" class="select-compact">
-          ${modes.map((m, i) => `<option value="${i}" ${i === modeIdx ? 'selected' : ''}>${escapeXml(m.name || `Mode${i + 1}`)}</option>`).join('')}
-        </select>
-        <span style="font-size: 11px; color: var(--text-muted);">（全 ${modes.length}）</span>
-      </div>
-      ${statusBadge}
-    </div>
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th style="width: 58px; text-align: right;">CH</th>
-          <th style="width: 78px;">部位</th>
-          <th>属性 / 機能</th>
-          <th style="width: 56px; text-align: right;">Def</th>
-        </tr>
-      </thead>
-      <tbody>${rows || '<tr><td colspan="4">未設定</td></tr>'}</tbody>
-    </table>
-    ${pixelNote}
-  `;
-
-  inspectorBodyEl.querySelector('#inspectorModeSelect')?.addEventListener('change', (e) => {
-    setActiveModeIndex(Number(e.target.value));
-    refreshInspector();
-    if (currentStep === 3) renderCurrentStep();
-  });
-
-  inspectorBodyEl.querySelector('#btnInspectorGoStep4')?.addEventListener('click', () => {
-    actions.goToStep(4);
-  });
-
-  inspectorBodyEl.querySelectorAll('[data-jump-ch]').forEach((row) => {
-    row.addEventListener('click', () => {
-      const chId = row.getAttribute('data-jump-ch');
-      if (!chId) return;
-      selectChannelById(chId);
-      actions.goToStep(3);
-    });
-  });
-
-  inspectorBodyEl.scrollTop = prevScrollTop;
 }
 
 let toastTimer = null;
