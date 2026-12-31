@@ -154,7 +154,7 @@ export function renderStep3(container, project, actions) {
         </span>
       </div>
 
-      <!-- 機能パレット -->
+      <!-- 機能パレット（よく使う8個だけ1行表示・残りは折りたたみ） -->
       <div style="margin-bottom: 10px;">
         <div class="field-label" style="margin-bottom: 5px;">
           ${
@@ -163,11 +163,28 @@ export function renderStep3(container, project, actions) {
               : `よく使う機能を追加（クリックで <span class="mono">CH ${getNextFreeOffset(activeMode.channels)}</span> に追加）`
           }
         </div>
-        <div class="palette-grid">
-          ${FUNCTION_PALETTE.map(
-            (item) => `<button type="button" class="btn btn-sm" data-palette="${item.id}">${escapeXml(item.label)}</button>`,
-          ).join('')}
-        </div>
+        ${(() => {
+          const coreIds = new Set(['dimmer', 'red', 'green', 'blue', 'white', 'strobe', 'pan', 'tilt']);
+          const coreItems = FUNCTION_PALETTE.filter((it) => coreIds.has(it.id));
+          const extraItems = FUNCTION_PALETTE.filter((it) => !coreIds.has(it.id));
+          return `
+            <div class="palette-grid">
+              ${coreItems
+                .map((item) => `<button type="button" class="btn btn-sm" data-palette="${item.id}">${escapeXml(item.label)}</button>`)
+                .join('')}
+            </div>
+            <details class="advanced-fold" style="margin-top: 6px;">
+              <summary>その他の定番機能（Gobo・Color Wheel・Zoom・Prism・未使用など ${extraItems.length} 件）</summary>
+              <div class="advanced-fold-body">
+                <div class="palette-grid">
+                  ${extraItems
+                    .map((item) => `<button type="button" class="btn btn-sm" data-palette="${item.id}">${escapeXml(item.label)}</button>`)
+                    .join('')}
+                </div>
+              </div>
+            </details>
+          `;
+        })()}
       </div>
 
       <!-- GDTF 標準属性検索（必要なときだけ開く） -->
