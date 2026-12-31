@@ -175,6 +175,11 @@ export class GdtfViewerModal {
                 <tr><th>DataVersion</th><td class="mono">${escapeXml(m.dataVersion || '-')}</td></tr>
                 <tr><th>FixtureTypeID</th><td class="mono">${escapeXml(m.fixtureTypeId || '-')}</td></tr>
                 <tr><th>重量 / 消費電力</th><td class="mono">${escapeXml(p.weightKg || '-')} kg / ${escapeXml(p.powerW || '-')} W</td></tr>
+                ${
+                  p.tempLow !== '' || p.tempHigh !== ''
+                    ? `<tr><th>動作温度</th><td class="mono">${escapeXml(p.tempLow || '-')} 〜 ${escapeXml(p.tempHigh || '-')} ℃</td></tr>`
+                    : ''
+                }
                 <tr><th>構成サマリ</th><td>DMXモード: ${parsed.dmxModes.length} / ホイール: ${parsed.wheels.length} / Model: ${parsed.models.length} (頂点 ${totalGlbVertices}) / ファイル: ${archiveFiles.length}</td></tr>
               </tbody>
             </table>
