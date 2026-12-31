@@ -349,7 +349,7 @@ function renderPixelConfigHtml(project, activeMode) {
 function renderChannelsHtml(channels, wheels, flags, project = null) {
   const { isMoving = false, hasTilt = false, isPixel = false, isCustom = false } = flags || {};
   if (channels.length === 0) {
-    return '<p class="hint-text">チャンネルがまだありません。上のボタンから追加してください。</p>';
+    return '<div class="compact-info-bar" style="color: var(--text-muted);">チャンネルがまだありません。上の「よく使う機能を追加」ボタンから 1 つずつ追加してください。</div>';
   }
 
   const customTree = isCustom && project ? resolveCustomNodes(project) : null;

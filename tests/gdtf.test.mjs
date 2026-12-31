@@ -1946,3 +1946,51 @@ test('validator catches duplicate pixelChannels attributes and warns on unbundle
   const vCustom = validateProject(customProj, 100);
   assert.ok(vCustom.warnings.some((w) => w.includes('panel_tex.png') && w.includes('自動同梱されません')));
 });
+
+test('Full .gdtf export -> import round-trip has zero errors for sample_led_par_7ch and nested custom fixture', async () => {
+  const require = createRequire(import.meta.url);
+  const JSZip = require('../vendor/jszip/jszip.min.js');
+  const prevWindow = globalThis.window;
+  globalThis.window = { JSZip };
+  try {
+    // 1. sample_led_par_7ch
+    const par = createSamplePreset('sample_led_par_7ch');
+    const parPkg = await buildGdtfPackage(par);
+    const parInspect = await inspectGdtfPackage(await parPkg.blob.arrayBuffer(), {
+      JSZip,
+      fileName: parPkg.fileName,
+    });
+    assert.equal(parInspect.checks.isValid, true, `par errors: ${parInspect.checks.errors.join('; ')}`);
+    assert.equal(parInspect.parsed.dmxModes[0].channels.length, 7);
+
+    // 2. nested custom fixture (Base -> PanAxis -> TiltAxis -> Beam + ModeMaster 16bit)
+    const custom = createDefaultProject('custom');
+    custom.meta.manufacturer = 'RoundTripLab';
+    custom.meta.name = 'CustomRig';
+    const root = custom.customConfig.nodes[0];
+    const panAx = createCustomNode('axis', { id: 'ax_pan', name: 'PanAxis', parentId: root.id });
+    const tiltAx = createCustomNode('axis', { id: 'ax_tilt', name: 'TiltAxis', parentId: panAx.id });
+    const beam = createCustomNode('beam', { id: 'bm_main', name: 'MainBeam', parentId: tiltAx.id });
+    custom.customConfig.nodes.push(panAx, tiltAx, beam);
+    const chPan = { ...createSimpleChannel(1, 'Pan', 'yoke', 2, 32768, 32768, -270, 270), geometryId: panAx.id };
+    const chTilt = { ...createSimpleChannel(3, 'Tilt', 'head', 2, 32768, 32768, -135, 135), geometryId: tiltAx.id };
+    const chDim = { ...createSimpleChannel(5, 'Dimmer', 'beam', 1, 0, 255, 0, 1, 'Grand'), geometryId: beam.id };
+    chDim.functions[0].modeMasterChannelId = chPan.id;
+    chDim.functions[0].modeFrom = 10000;
+    chDim.functions[0].modeTo = 50000;
+    custom.dmxModes[0].channels = [chPan, chTilt, chDim];
+
+    const customPkg = await buildGdtfPackage(custom);
+    const customInspect = await inspectGdtfPackage(await customPkg.blob.arrayBuffer(), {
+      JSZip,
+      fileName: customPkg.fileName,
+    });
+    assert.equal(customInspect.checks.isValid, true, `custom errors: ${customInspect.checks.errors.join('; ')}`);
+    const importedDimFn = customInspect.parsed.dmxModes[0].channels.find((c) => c.offsets[0] === 5).functions[0];
+    assert.equal(importedDimFn.modeFrom, 10000);
+    assert.equal(importedDimFn.modeTo, 50000);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});

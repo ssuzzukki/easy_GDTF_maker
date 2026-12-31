@@ -49,11 +49,11 @@
   <main class="workspace">
     <!-- 左ペイン：4ステップ入力 -->
     <section class="left-pane">
-      <nav class="step-tabs" aria-label="作成ステップ">
-        <button type="button" class="step-tab active" data-step="1">1. 基本情報</button>
-        <button type="button" class="step-tab" data-step="2">2. 形と光</button>
-        <button type="button" class="step-tab" data-step="3">3. DMX設定</button>
-        <button type="button" class="step-tab" data-step="4">4. 書き出し</button>
+      <nav class="step-tabs" role="tablist" aria-label="作成ステップ">
+        <button type="button" class="step-tab active" role="tab" aria-selected="true" data-step="1">1. 基本情報</button>
+        <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="2">2. 形と光</button>
+        <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="3">3. DMX設定</button>
+        <button type="button" class="step-tab" role="tab" aria-selected="false" data-step="4">4. 書き出し</button>
       </nav>
       <div id="stepContent" class="step-content"></div>
     </section>
@@ -90,9 +90,9 @@
       </div>
 
       <div class="inspector-panel">
-        <div class="inspector-tabs">
-          <button type="button" class="inspector-tab active" data-inspector="dmx">DMX 早見表</button>
-          <button type="button" class="inspector-tab" data-inspector="xml">XML（上級者向け）</button>
+        <div class="inspector-tabs" role="tablist" aria-label="確認パネル">
+          <button type="button" class="inspector-tab active" role="tab" aria-selected="true" data-inspector="dmx">DMX 早見表</button>
+          <button type="button" class="inspector-tab" role="tab" aria-selected="false" data-inspector="xml">XML（上級者向け）</button>
         </div>
         <div id="inspectorBody" class="inspector-body"></div>
       </div>

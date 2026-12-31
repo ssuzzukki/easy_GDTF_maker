@@ -218,7 +218,9 @@ function bindTabs() {
     btn.addEventListener('click', () => {
       currentInspector = btn.getAttribute('data-inspector');
       document.querySelectorAll('.inspector-tab').forEach((b) => {
-        b.classList.toggle('active', b.getAttribute('data-inspector') === currentInspector);
+        const isActive = b.getAttribute('data-inspector') === currentInspector;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-selected', String(isActive));
       });
       refreshInspector();
     });
@@ -263,7 +265,9 @@ function bindPreviewControls() {
 
 function updateStepTabs() {
   document.querySelectorAll('.step-tab').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.getAttribute('data-step')) === currentStep);
+    const isActive = Number(btn.getAttribute('data-step')) === currentStep;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', String(isActive));
   });
 }
 
