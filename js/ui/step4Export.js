@@ -4,6 +4,7 @@
  */
 
 import { isAttributeDictionaryLoaded } from '../gdtf/attributeResolver.js';
+import { buildGdtfDescriptionXml } from '../gdtf/xmlBuilder.js';
 import { validateProject } from '../gdtf/validator.js';
 import { buildGdtfPackage, triggerBrowserDownload } from '../gdtf/exporter.js';
 import { convertImageFileToGoboPng } from '../gdtf/goboGenerator.js';
@@ -121,6 +122,17 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
       </div>
     </details>
 
+    <details class="advanced-fold" id="step4XmlFold" style="margin-bottom: 14px;">
+      <summary>description.xml プレビュー / コピー（上級者向け）</summary>
+      <div class="advanced-fold-body">
+        <div class="inspector-toolbar">
+          <span class="hint-text" style="margin: 0;">GDTF 1.2 description.xml（リアルタイム生成）</span>
+          <button type="button" class="btn btn-sm" id="btnCopyStep4Xml">XML をコピー</button>
+        </div>
+        <pre class="xml-pre" id="step4XmlPre"></pre>
+      </div>
+    </details>
+
     <div class="step-footer">
       <button type="button" class="btn" data-go-step="3">← 戻る（DMX設定）</button>
       <span></span>
@@ -200,6 +212,27 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     } finally {
       btn.disabled = !wasValid;
       if (exportBtn) exportBtn.disabled = !wasValid;
+    }
+  });
+
+  const xmlFold = container.querySelector('#step4XmlFold');
+  const xmlPre = container.querySelector('#step4XmlPre');
+  let cachedXml = '';
+  const populateXml = () => {
+    if (!xmlPre) return;
+    cachedXml = buildGdtfDescriptionXml(project).xml;
+    xmlPre.textContent = cachedXml;
+  };
+  xmlFold?.addEventListener('toggle', () => {
+    if (xmlFold.open) populateXml();
+  });
+  container.querySelector('#btnCopyStep4Xml')?.addEventListener('click', async () => {
+    if (!cachedXml) populateXml();
+    try {
+      await navigator.clipboard.writeText(cachedXml);
+      actions.showToast('description.xml をクリップボードにコピーしました');
+    } catch {
+      actions.showToast('コピーに失敗しました（ブラウザ権限をご確認ください）');
     }
   });
 

@@ -20,34 +20,41 @@
   <header class="app-header">
     <div class="header-left">
       <h1 class="app-title">easy_GDTF_maker</h1>
-      <span class="app-subtitle">GDTF 1.2 生成ツール</span>
+      <span class="app-subtitle">GDTF 1.2</span>
     </div>
     <div class="header-actions">
-      <label class="inline-label">
-        サンプル:
-        <select id="samplePresetSelect" class="select-compact">
-          <option value="">選ぶ...</option>
-          <option value="sample_led_par_7ch">LED パーライト (7ch)</option>
-          <option value="sample_moving_spot_14ch">ムービングスポット (14ch)</option>
-          <option value="sample_wash_bar_tilt_pixel">ウォッシャーバー (8px)</option>
-        </select>
-      </label>
-      <span class="header-divider" aria-hidden="true"></span>
-      <button id="btnSaveJson" type="button" class="btn" title="編集中のデータを保存 (Ctrl+S)">保存</button>
-      <label class="btn btn-file" title="保存した .json プロジェクトを開きます">
-        開く
-        <input id="inputLoadJson" type="file" accept=".json,application/json" hidden />
-      </label>
-      <label class="btn btn-file" title=".gdtf ファイルを読み取り専用ビューアで確認します">
-        GDTF確認
-        <input id="inputInspectGdtf" type="file" accept=".gdtf,application/zip" hidden />
-      </label>
-      <button id="btnResetProject" type="button" class="btn btn-danger">初期化</button>
+      <details id="headerFileMenu" class="header-menu">
+        <summary class="btn">ファイル ▾</summary>
+        <div class="header-menu-panel" role="menu">
+          <div class="header-menu-group">
+            <label class="header-menu-label" for="samplePresetSelect">サンプル読込</label>
+            <select id="samplePresetSelect" class="select-compact header-menu-select">
+              <option value="">選ぶ...</option>
+              <option value="sample_led_par_7ch">LED パーライト (7ch)</option>
+              <option value="sample_moving_spot_14ch">ムービングスポット (14ch)</option>
+              <option value="sample_wash_bar_tilt_pixel">ウォッシャーバー (8px)</option>
+            </select>
+          </div>
+          <div class="header-menu-sep" role="separator"></div>
+          <button id="btnSaveJson" type="button" class="header-menu-item" title="編集中のデータを保存 (Ctrl+S)">プロジェクト保存 (.json)</button>
+          <label class="header-menu-item" title="保存した .json プロジェクトを開きます">
+            開く (.json)
+            <input id="inputLoadJson" type="file" accept=".json,application/json" hidden />
+          </label>
+          <label class="header-menu-item" title=".gdtf ファイルを読み取り専用ビューアで確認します">
+            GDTF確認 (.gdtf)
+            <input id="inputInspectGdtf" type="file" accept=".gdtf,application/zip" hidden />
+          </label>
+          <div class="header-menu-sep" role="separator"></div>
+          <button id="btnResetProject" type="button" class="header-menu-item is-danger">初期化</button>
+        </div>
+      </details>
+      <button id="btnHeaderGoExport" type="button" class="btn btn-primary">書き出し</button>
     </div>
   </header>
 
   <main class="workspace">
-    <!-- 左ペイン：4ステップ入力 -->
+    <!-- 左ペイン：ゆったり 4ステップ入力 -->
     <section class="left-pane">
       <nav class="step-tabs" role="tablist" aria-label="作成ステップ">
         <button type="button" class="step-tab active" role="tab" aria-selected="true" data-step="1">1. 基本情報</button>
@@ -58,7 +65,7 @@
       <div id="stepContent" class="step-content"></div>
     </section>
 
-    <!-- 右ペイン：3Dプレビュー + チャンネル表/XMLプレビュー -->
+    <!-- 右ペイン：全高 3Dプレビュー -->
     <aside class="right-pane">
       <div class="preview-panel">
         <div class="panel-header">
@@ -74,7 +81,7 @@
         <div id="previewCanvasHost" class="preview-canvas-host"></div>
         <div id="previewControls" class="preview-controls">
           <div class="control-inline">
-            <label>テスト発光色: <input id="testBeamColor" type="color" value="#ffffff" /></label>
+            <label>発光色: <input id="testBeamColor" type="color" value="#ffffff" /></label>
           </div>
           <div id="movingTestControls" class="moving-test-controls">
             <label id="testPanControl" class="slider-inline">
@@ -87,14 +94,6 @@
             </label>
           </div>
         </div>
-      </div>
-
-      <div class="inspector-panel">
-        <div class="inspector-tabs" role="tablist" aria-label="確認パネル">
-          <button type="button" class="inspector-tab active" role="tab" aria-selected="true" data-inspector="dmx">DMX 早見表</button>
-          <button type="button" class="inspector-tab" role="tab" aria-selected="false" data-inspector="xml">XML（上級者向け）</button>
-        </div>
-        <div id="inspectorBody" class="inspector-body"></div>
       </div>
     </aside>
   </main>

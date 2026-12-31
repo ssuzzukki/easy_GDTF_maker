@@ -991,7 +991,7 @@ function renderCustomNodeCard(resolved, depth, allNodes) {
 
       ${
         modelMode === 'none' && n.type === 'axis'
-          ? '<p class="hint-text" style="color: #f3c46b; margin-top: 2px;">※ MagicVis 等一部のビジュアライザでは、Axis に 3D モデルが無いと Pan / Tilt が動かない場合があります。</p>'
+          ? '<p class="hint-text" style="color: var(--warn); margin-top: 2px;">※ MagicVis 等一部のビジュアライザでは、Axis に 3D モデルが無いと Pan / Tilt が動かない場合があります。</p>'
           : ''
       }
       ${
@@ -1030,7 +1030,7 @@ function renderCustomNodeCard(resolved, depth, allNodes) {
           ${
             n.beam.beamType === 'Rectangle'
               ? `
-            <p class="hint-text" style="color: #f3c46b; margin-top: 0;">※ MagicQ / MagicVis 等では Rectangle が別種別扱いになり、Pan / Tilt が動かない場合があります。首振り確認には Spot を推奨します。</p>
+            <p class="hint-text" style="color: var(--warn); margin-top: 0;">※ MagicQ / MagicVis 等では Rectangle が別種別扱いになり、Pan / Tilt が動かない場合があります。首振り確認には Spot を推奨します。</p>
             <div class="form-grid" style="margin-bottom: 8px;">
               <label class="field">
                 <span class="field-label">投射比 ThrowRatio（距離 ÷ 幅）</span>

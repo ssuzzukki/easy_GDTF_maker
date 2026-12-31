@@ -150,9 +150,26 @@ async function init() {
 }
 
 function bindHeaderControls() {
+  const fileMenuEl = document.getElementById('headerFileMenu');
+  const closeFileMenu = () => {
+    if (fileMenuEl) fileMenuEl.open = false;
+  };
+
+  document.addEventListener('click', (e) => {
+    if (fileMenuEl?.open && !fileMenuEl.contains(e.target)) {
+      closeFileMenu();
+    }
+  });
+
+  document.getElementById('btnHeaderGoExport')?.addEventListener('click', () => {
+    closeFileMenu();
+    actions.goToStep(4);
+  });
+
   document.getElementById('samplePresetSelect')?.addEventListener('change', (e) => {
     const val = e.target.value;
     if (!val) return;
+    closeFileMenu();
     if (!window.confirm('サンプルプリセットを読み込むと、現在の編集内容が上書きされます。続けますか？')) {
       e.target.value = '';
       return;
@@ -166,9 +183,13 @@ function bindHeaderControls() {
     showToast('サンプルプリセットを読み込みました');
   });
 
-  document.getElementById('btnSaveJson')?.addEventListener('click', saveProjectJson);
+  document.getElementById('btnSaveJson')?.addEventListener('click', () => {
+    closeFileMenu();
+    saveProjectJson();
+  });
 
   document.getElementById('inputLoadJson')?.addEventListener('change', async (e) => {
+    closeFileMenu();
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -186,6 +207,7 @@ function bindHeaderControls() {
   });
 
   document.getElementById('inputInspectGdtf')?.addEventListener('change', async (e) => {
+    closeFileMenu();
     const file = e.target.files?.[0];
     if (!file) return;
     await gdtfViewerModal?.openFile(file);
@@ -193,6 +215,7 @@ function bindHeaderControls() {
   });
 
   document.getElementById('btnResetProject')?.addEventListener('click', () => {
+    closeFileMenu();
     if (!window.confirm('プロジェクトを初期化します。未保存の編集内容は失われます。よろしいですか？')) {
       return;
     }
@@ -414,10 +437,10 @@ function syncStep4StatusBadge(valRes) {
 }
 
 function refreshInspector() {
-  if (!inspectorBodyEl) return;
-  const prevScrollTop = inspectorBodyEl.scrollTop;
   const valRes = validateProject(project, totalVertexCount);
   syncStep4StatusBadge(valRes);
+  if (!inspectorBodyEl) return;
+  const prevScrollTop = inspectorBodyEl.scrollTop;
   if (currentInspector === 'xml') {
     const { xml } = buildGdtfDescriptionXml(project);
     inspectorBodyEl.innerHTML = `
