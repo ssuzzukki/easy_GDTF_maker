@@ -175,30 +175,24 @@ export function renderStep3(container, project, actions) {
                 .map((item) => `<button type="button" class="btn btn-sm" data-palette="${item.id}">${escapeXml(item.label)}</button>`)
                 .join('')}
             </div>
-            <details class="advanced-fold" style="margin-top: 6px;">
-              <summary>その他の定番機能（Gobo・Color Wheel・Zoom・Prism・未使用など ${extraItems.length} 件）</summary>
+            <details class="advanced-fold" ${attrSearchQuery.trim() ? 'open' : ''} style="margin-top: 6px;">
+              <summary>その他の機能・属性検索（Gobo・Color Wheel・Zoom・Prism など）</summary>
               <div class="advanced-fold-body">
-                <div class="palette-grid">
+                <div class="palette-grid" style="margin-bottom: 10px;">
                   ${extraItems
                     .map((item) => `<button type="button" class="btn btn-sm" data-palette="${item.id}">${escapeXml(item.label)}</button>`)
                     .join('')}
                 </div>
+                <div class="field-label" style="margin-bottom: 4px;">さらに細かく GDTF 属性辞書から検索</div>
+                <div style="display: flex; gap: 6px;">
+                  <input type="text" id="inputAttrSearch" value="${escapeXml(attrSearchQuery)}" placeholder="例: Prism, Iris, Frost, Control, Zoom..." style="flex: 1;" />
+                </div>
+                <div id="attrSearchResults" class="attr-search-results" ${attrSearchQuery.trim() ? '' : 'hidden'}></div>
               </div>
             </details>
           `;
         })()}
       </div>
-
-      <!-- GDTF 標準属性検索（必要なときだけ開く） -->
-      <details class="advanced-fold" ${attrSearchQuery.trim() ? 'open' : ''} style="margin-bottom: 12px;">
-        <summary>一覧にない機能を探す（GDTF 属性辞書から検索）</summary>
-        <div class="advanced-fold-body">
-          <div style="display: flex; gap: 6px;">
-            <input type="text" id="inputAttrSearch" value="${escapeXml(attrSearchQuery)}" placeholder="例: Prism, Iris, Frost, Control, Zoom..." style="flex: 1;" />
-          </div>
-          <div id="attrSearchResults" class="attr-search-results" ${attrSearchQuery.trim() ? '' : 'hidden'}></div>
-        </div>
-      </details>
 
       <!-- チャンネル一覧 -->
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">

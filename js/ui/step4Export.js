@@ -32,7 +32,7 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
 
   container.innerHTML = `
     <div class="step-guide">
-      <span>エラーがなければそのまま `.gdtf` をダウンロードできます。まずは「確認ビューアで検証」もおすすめです。</span>
+      <span>エラーがなければそのまま .gdtf をダウンロードできます。まずは「確認ビューアで検証」もおすすめです。</span>
     </div>
 
     <div class="section-box">
@@ -61,31 +61,7 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     </div>
 
     <div class="section-box">
-      <h2 class="section-title">2. サムネイル画像（thumbnail.png / 任意）</h2>
-      <p class="hint-text">右側の 3D プレビューを好きな角度に回してから「3Dビューから撮影」を押すと自動生成できます。</p>
-      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-        ${
-          safeThumbUrl
-            ? `<img class="thumb-preview" src="${escapeXml(safeThumbUrl)}" alt="thumbnail" />`
-            : `<div class="thumb-preview" style="display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 11px;">未設定</div>`
-        }
-        <div style="display: flex; flex-direction: column; gap: 6px;">
-          <button type="button" class="btn btn-primary" id="btnCaptureThumb">現在の 3D ビューから撮影</button>
-          <label class="btn">
-            画像ファイルをアップロード
-            <input type="file" accept="image/*" id="inputUploadThumb" hidden />
-          </label>
-          ${
-            project.thumbnailDataUrl
-              ? '<button type="button" class="btn btn-danger btn-sm" id="btnClearThumb">サムネイルを消す</button>'
-              : ''
-          }
-        </div>
-      </div>
-    </div>
-
-    <div class="section-box">
-      <h2 class="section-title">3. GDTF ファイル書き出し</h2>
+      <h2 class="section-title">2. GDTF ファイル書き出し</h2>
       <dl class="summary-strip">
         <div class="summary-item">
           <dt>DMX モード</dt>
@@ -118,6 +94,32 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
         ※ ダウンロード後、必要に応じて公式 GDTF Fixture Builder にインポートして最終確認を行ってください。
       </p>
     </div>
+
+    <details class="advanced-fold" ${safeThumbUrl ? 'open' : ''} style="margin-bottom: 14px;">
+      <summary>サムネイル画像（thumbnail.png / 任意）${safeThumbUrl ? ' — 設定済み' : ''}</summary>
+      <div class="advanced-fold-body">
+        <p class="hint-text" style="margin-top: 0;">右側の 3D プレビューを好きな角度に回してから「3Dビューから撮影」を押すと自動生成できます。</p>
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+          ${
+            safeThumbUrl
+              ? `<img class="thumb-preview" src="${escapeXml(safeThumbUrl)}" alt="thumbnail" />`
+              : `<div class="thumb-preview" style="display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 11px;">未設定</div>`
+          }
+          <div style="display: flex; flex-direction: column; gap: 6px;">
+            <button type="button" class="btn" id="btnCaptureThumb">現在の 3D ビューから撮影</button>
+            <label class="btn">
+              画像ファイルをアップロード
+              <input type="file" accept="image/*" id="inputUploadThumb" hidden />
+            </label>
+            ${
+              project.thumbnailDataUrl
+                ? '<button type="button" class="btn btn-danger btn-sm" id="btnClearThumb">サムネイルを消す</button>'
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    </details>
 
     <div class="step-footer">
       <button type="button" class="btn" data-go-step="3">← 戻る（DMX設定）</button>
