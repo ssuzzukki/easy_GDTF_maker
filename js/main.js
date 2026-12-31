@@ -355,6 +355,7 @@ async function refresh3DPreview({ resetTarget = false } = {}) {
       vertexBadgeEl.textContent = `頂点数: ${totalVertexCount}`;
       vertexBadgeEl.classList.toggle('warn', totalVertexCount > 1200);
     }
+    syncStep4StatusBadge();
     if (currentStep === 4) {
       renderStep4(stepContentEl, project, actions, totalVertexCount);
     }
@@ -414,6 +415,7 @@ function syncStep4StatusBadge(valRes) {
 
 function refreshInspector() {
   if (!inspectorBodyEl) return;
+  const prevScrollTop = inspectorBodyEl.scrollTop;
   const valRes = validateProject(project, totalVertexCount);
   syncStep4StatusBadge(valRes);
   if (currentInspector === 'xml') {
@@ -425,6 +427,7 @@ function refreshInspector() {
       </div>
       <pre class="xml-pre">${escapeXml(xml)}</pre>
     `;
+    inspectorBodyEl.scrollTop = prevScrollTop;
     inspectorBodyEl.querySelector('#btnCopyInspectorXml')?.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(xml);
@@ -531,6 +534,8 @@ function refreshInspector() {
       actions.goToStep(3);
     });
   });
+
+  inspectorBodyEl.scrollTop = prevScrollTop;
 }
 
 let toastTimer = null;
