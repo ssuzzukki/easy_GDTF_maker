@@ -1316,6 +1316,15 @@ function bindDmxEvents(container, project, activeMode, actions) {
               if (cs.dmxTo != null) cs.dmxTo = conv(cs.dmxTo);
             }
           }
+          // このチャンネルを ModeMaster として参照している他チャンネルの ModeFrom / ModeTo も連動変換する
+          for (const otherCh of activeMode.channels || []) {
+            for (const otherFn of otherCh.functions || []) {
+              if (otherFn.modeMasterChannelId === ch.id) {
+                otherFn.modeFrom = conv(otherFn.modeFrom ?? 0);
+                otherFn.modeTo = conv(otherFn.modeTo ?? (prevRes === 2 ? 65535 : 255));
+              }
+            }
+          }
         }
         actions.onSoftChange();
         actions.rerenderCurrentStep();
