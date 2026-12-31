@@ -2029,3 +2029,13 @@ test('property invariants: sanitizeGdtfName is idempotent/valid and 8<->16bit DM
     prev16 = v16;
   }
 });
+
+test('escapeXml strips XML 1.0 forbidden control characters from pasted fixture text', () => {
+  const dirty = 'A\x00B\x07C\x0BD\x0CE\x1FF\tG\nH';
+  const proj = createDefaultProject('static_par');
+  proj.meta.description = dirty;
+  proj.meta.longName = dirty;
+  const { xml } = buildGdtfDescriptionXml(proj);
+  assert.equal(/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xml), false, 'XML must not contain forbidden XML 1.0 control chars');
+  assert.ok(xml.includes('Description="ABCDEF\tG\nH"'));
+});
