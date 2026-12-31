@@ -2039,3 +2039,28 @@ test('escapeXml strips XML 1.0 forbidden control characters from pasted fixture 
   assert.equal(/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xml), false, 'XML must not contain forbidden XML 1.0 control chars');
   assert.ok(xml.includes('Description="ABCDEF\tG\nH"'));
 });
+
+test('xmlBuilder clamps invalid/negative Weight and Beam optical properties safely', () => {
+  const proj = createDefaultProject('static_par');
+  proj.meta.weightKg = -10;
+  Object.assign(proj.beam, {
+    powerConsumption: -5,
+    luminousFlux: -100,
+    colorTemperature: 0,
+    beamAngle: -5,
+    fieldAngle: -20,
+    beamRadius: NaN,
+    beamType: 'Rectangle',
+    throwRatio: 'bad',
+    rectangleRatio: -1,
+  });
+  const { xml } = buildGdtfDescriptionXml(proj);
+  assert.ok(xml.includes('<Weight Value="0" />'));
+  assert.ok(xml.includes('PowerConsumption="0"'));
+  assert.ok(xml.includes('LuminousFlux="0"'));
+  assert.ok(xml.includes('ColorTemperature="6000"'));
+  assert.ok(xml.includes('BeamAngle="0"'));
+  assert.ok(xml.includes('FieldAngle="0"'));
+  assert.ok(xml.includes('ThrowRatio="1.5"'));
+  assert.ok(xml.includes('RectangleRatio="1.7778"'));
+});

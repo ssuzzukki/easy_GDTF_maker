@@ -449,7 +449,8 @@ export function buildGdtfDescriptionXml(project, options = {}) {
   const tempHighRaw = Number.isFinite(Number(project.meta.operatingTempHigh)) ? Number(project.meta.operatingTempHigh) : 40;
   const tempHigh = Math.max(tempLow, tempHighRaw);
   lines.push(`        <OperatingTemperature Low="${formatFloat(tempLow, 1)}" High="${formatFloat(tempHigh, 1)}" />`);
-  lines.push(`        <Weight Value="${formatFloat(project.meta.weightKg ?? 0, 3)}" />`);
+  const safeWeightKg = Number.isFinite(Number(project.meta.weightKg)) ? Math.max(0, Number(project.meta.weightKg)) : 0;
+  lines.push(`        <Weight Value="${formatFloat(safeWeightKg, 3)}" />`);
   lines.push('        <LegHeight Value="0" />');
   lines.push('      </Properties>');
   lines.push('    </PhysicalDescriptions>');
@@ -899,22 +900,37 @@ function buildChannelSetsForFunction(fn, startDmx, endDmx, linkedWheel) {
 }
 
 function buildBeamAttributes(beam = {}) {
-  const beamRadiusM = Math.max(0.002, mmToMeters(beam.beamRadius ?? 30));
+  const rawRadius = Number(beam.beamRadius);
+  const beamRadiusM = Math.max(0.002, mmToMeters(Number.isFinite(rawRadius) && rawRadius > 0 ? rawRadius : 30));
   const beamType = beam.beamType || 'Wash';
+  const rawThrow = Number(beam.throwRatio);
+  const throwRatio = Number.isFinite(rawThrow) && rawThrow > 0 ? Math.max(0.1, rawThrow) : 1.5;
+  const rawRect = Number(beam.rectangleRatio);
+  const rectangleRatio = Number.isFinite(rawRect) && rawRect > 0 ? Math.max(0.1, rawRect) : 1.7778;
   const rectAttrs =
     beamType === 'Rectangle'
-      ? `ThrowRatio="${formatFloat(Math.max(0.1, beam.throwRatio ?? 1.5), 4)}" ` +
-        `RectangleRatio="${formatFloat(Math.max(0.1, beam.rectangleRatio ?? 1.7778), 4)}" `
+      ? `ThrowRatio="${formatFloat(throwRatio, 4)}" ` +
+        `RectangleRatio="${formatFloat(rectangleRatio, 4)}" `
       : '';
   const rawCri = Number(beam.colorRenderingIndex);
   const cri = Number.isFinite(rawCri) ? Math.max(0, Math.min(100, Math.round(rawCri))) : 80;
+  const rawPower = Number(beam.powerConsumption);
+  const power = Number.isFinite(rawPower) ? Math.max(0, rawPower) : 20;
+  const rawFlux = Number(beam.luminousFlux);
+  const flux = Number.isFinite(rawFlux) ? Math.max(0, rawFlux) : 1000;
+  const rawTemp = Number(beam.colorTemperature);
+  const temp = Number.isFinite(rawTemp) && rawTemp > 0 ? rawTemp : 6000;
+  const rawBeamAngle = Number(beam.beamAngle);
+  const beamAngle = Number.isFinite(rawBeamAngle) ? Math.max(0, rawBeamAngle) : 15;
+  const rawFieldAngle = Number(beam.fieldAngle);
+  const fieldAngle = Math.max(beamAngle, Number.isFinite(rawFieldAngle) ? Math.max(0, rawFieldAngle) : 25);
   return (
     `LampType="${escapeXml(beam.lampType || 'LED')}" ` +
-    `PowerConsumption="${formatFloat(beam.powerConsumption ?? 20, 1)}" ` +
-    `LuminousFlux="${formatFloat(beam.luminousFlux ?? 1000, 1)}" ` +
-    `ColorTemperature="${formatFloat(beam.colorTemperature ?? 6000, 0)}" ` +
-    `BeamAngle="${formatFloat(beam.beamAngle ?? 15, 2)}" ` +
-    `FieldAngle="${formatFloat(Math.max(beam.beamAngle ?? 15, beam.fieldAngle ?? 25), 2)}" ` +
+    `PowerConsumption="${formatFloat(power, 1)}" ` +
+    `LuminousFlux="${formatFloat(flux, 1)}" ` +
+    `ColorTemperature="${formatFloat(temp, 0)}" ` +
+    `BeamAngle="${formatFloat(beamAngle, 2)}" ` +
+    `FieldAngle="${formatFloat(fieldAngle, 2)}" ` +
     rectAttrs +
     `BeamRadius="${formatFloat(beamRadiusM, 4)}" ` +
     `BeamType="${escapeXml(beamType)}" ` +
