@@ -129,7 +129,7 @@ export function renderStep3(container, project, actions) {
         </div>
       </h2>
 
-      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
         ${project.dmxModes
           .map(
             (m, i) => `
@@ -139,19 +139,21 @@ export function renderStep3(container, project, actions) {
         `,
           )
           .join('')}
-        <span style="margin-left: auto; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+      </div>
+      <div class="compact-info-bar" style="margin-bottom: 12px; flex-wrap: wrap;">
+        <div style="display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap;">
           <label class="inline-label">モード名:
-            <input type="text" id="inputModeName" value="${escapeXml(activeMode.name)}" style="width: 120px;" />
+            <input type="text" id="inputModeName" value="${escapeXml(activeMode.name)}" style="width: 130px;" />
           </label>
           <label class="inline-label">説明:
-            <input type="text" id="inputModeDesc" value="${escapeXml(activeMode.description || '')}" placeholder="任意" style="width: 140px;" />
+            <input type="text" id="inputModeDesc" value="${escapeXml(activeMode.description || '')}" placeholder="任意" style="width: 170px;" />
           </label>
-          ${
-            project.dmxModes.length > 1
-              ? `<button type="button" class="btn btn-sm btn-danger" id="btnDeleteMode">モード削除</button>`
-              : ''
-          }
-        </span>
+        </div>
+        ${
+          project.dmxModes.length > 1
+            ? `<button type="button" class="btn btn-sm btn-danger" id="btnDeleteMode">このモードを削除</button>`
+            : ''
+        }
       </div>
 
       <!-- 機能パレット（よく使う8個だけ1行表示・残りは折りたたみ） -->
@@ -577,7 +579,16 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
   `;
 
   return `
-    <div class="ch-master-list">${masterRowsHtml}</div>
+    <div class="ch-master-list">
+      <div class="ch-master-header" aria-hidden="true">
+        <span>CH</span>
+        <span>機能</span>
+        <span>精度</span>
+        <span>部位</span>
+        <span>操作</span>
+      </div>
+      ${masterRowsHtml}
+    </div>
     ${detailCardHtml}
   `;
 }
@@ -654,9 +665,9 @@ function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = [])
           <input type="number" step="any" data-fn-pto="${ch.id}:${fn.id}" value="${fn.physicalTo ?? 1}" />
         </label>
         <div class="field">
-          <span class="field-label">範囲目安</span>
+          <span class="field-label">DMX範囲</span>
           <span class="mono func-end-label" data-fn-end="${ch.id}:${fn.id}" style="padding: 5px 0; font-size: 11px; color: var(--text-muted);">
-            ${rangeEnd} まで
+            ${rangeStart}〜${rangeEnd}
           </span>
         </div>
         ${
@@ -1587,8 +1598,9 @@ function bindDmxEvents(container, project, activeMode, actions) {
         fn.dmxFrom = Math.max(0, Math.min(maxDmx, Math.round(Number(el.value) || 0)));
         const sorted = [...ch.functions].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
         sorted.forEach((item, sIdx) => {
+          const rStart = sIdx === 0 ? 0 : Math.max(0, Math.min(maxDmx, Math.round(item.dmxFrom ?? 0)));
           const endEl = container.querySelector(`[data-fn-end="${ch.id}:${item.id}"]`);
-          if (endEl) endEl.textContent = `${getFuncEndDmx(sorted, sIdx, maxDmx)} まで`;
+          if (endEl) endEl.textContent = `${rStart}〜${getFuncEndDmx(sorted, sIdx, maxDmx)}`;
         });
         actions.onSoftChange();
       }
