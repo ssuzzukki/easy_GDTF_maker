@@ -36,7 +36,14 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     </div>
 
     <div class="section-box">
-      <h2 class="section-title">1. 自動チェック結果</h2>
+      <h2 class="section-title">
+        <span>1. 自動チェック結果</span>
+        ${
+          result.errors.length > 0
+            ? '<button type="button" class="btn btn-sm" data-go-step="3">Step 3 で直す</button>'
+            : ''
+        }
+      </h2>
       <ul class="alert-list">
         ${
           result.errors.length === 0 && result.warnings.length === 0
@@ -194,7 +201,9 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     }
   });
 
-  container.querySelector('[data-go-step]')?.addEventListener('click', () => {
-    actions.goToStep(Number(container.querySelector('[data-go-step]').getAttribute('data-go-step')));
+  container.querySelectorAll('[data-go-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      actions.goToStep(Number(btn.getAttribute('data-go-step')));
+    });
   });
 }

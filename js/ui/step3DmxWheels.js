@@ -35,6 +35,7 @@ import {
 
 let activeModeIndex = 0;
 let selectedChannelId = '';
+let channelFilterQuery = '';
 let attrSearchQuery = '';
 
 export function getActiveModeIndex() {
@@ -57,6 +58,7 @@ export function getSelectedChannelId() {
 export function resetStep3UiState() {
   activeModeIndex = 0;
   selectedChannelId = '';
+  channelFilterQuery = '';
   attrSearchQuery = '';
 }
 
@@ -181,7 +183,14 @@ export function renderStep3(container, project, actions) {
 
       <!-- チャンネル一覧 -->
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
-        <span class="field-label">チャンネル一覧</span>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="field-label">チャンネル一覧</span>
+          ${
+            (activeMode.channels || []).length >= 6
+              ? `<input type="text" id="inputChannelFilter" value="${escapeXml(channelFilterQuery)}" placeholder="ch・属性で絞り込み..." style="width: 150px; padding: 3px 6px; font-size: 11px;" />`
+              : ''
+          }
+        </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">
           <button type="button" class="btn btn-sm" id="btnCompactOffsets" title="現在の並び順で CH 1 から隙間なく連番に詰め直します">
             CH 1から連番詰め直し
@@ -398,8 +407,21 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
     return '';
   };
 
-  const masterRowsHtml = sorted
-    .map((ch) => {
+  const filterQ = channelFilterQuery.trim().toLowerCase();
+  const visibleSorted = filterQ
+    ? sorted.filter((ch) => {
+        const sf = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+        const chStr = ch.resolution === 2 ? `${ch.offset} ${ch.offset + 1}` : `${ch.offset}`;
+        const attrStr = sf.map((f) => `${f.attribute || ''} ${f.name || ''}`).join(' ');
+        return `${chStr} ${attrStr}`.toLowerCase().includes(filterQ);
+      })
+    : sorted;
+
+  const masterRowsHtml =
+    visibleSorted.length === 0
+      ? '<div style="padding: 8px 10px; font-size: 11.5px; color: var(--text-muted);">条件に一致するチャンネルがありません</div>'
+      : visibleSorted
+          .map((ch) => {
       const res = ch.resolution === 2 ? 2 : 1;
       const chEnd = res === 2 ? `${ch.offset}-${ch.offset + 1}` : `${ch.offset}`;
       const sortedFuncs = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
@@ -1098,11 +1120,27 @@ function bindDmxEvents(container, project, activeMode, actions) {
 
   container.querySelector('#btnDeleteMode')?.addEventListener('click', () => {
     if (project.dmxModes.length <= 1) return;
+    const modeLabel = activeMode.name || `Mode${activeModeIndex + 1}`;
+    if (!window.confirm(`DMX モード「${modeLabel}」（${(activeMode.channels || []).length} ch）を削除しますか？`)) {
+      return;
+    }
     project.dmxModes.splice(activeModeIndex, 1);
     activeModeIndex = Math.max(0, activeModeIndex - 1);
+    selectedChannelId = '';
     actions.onSoftChange();
     actions.onModeSelectionChanged?.();
     actions.rerenderCurrentStep();
+  });
+
+  container.querySelector('#inputChannelFilter')?.addEventListener('input', (e) => {
+    channelFilterQuery = e.target.value;
+    const pos = e.target.selectionStart ?? channelFilterQuery.length;
+    actions.rerenderCurrentStep();
+    const nextInput = container.querySelector('#inputChannelFilter');
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(pos, pos);
+    }
   });
 
   // パレット追加
