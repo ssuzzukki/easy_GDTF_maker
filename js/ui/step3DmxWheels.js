@@ -116,7 +116,7 @@ export function renderStep3(container, project, actions) {
     <!-- 1. DMX モード＆チャンネル（最優先で表示） -->
     <div class="section-box">
       <h2 class="section-title">
-        <span>DMX モード・チャンネル設定</span>
+        <span>DMX モード・チャンネル設定 <span class="badge mono" style="margin-left: 6px; font-weight: 400;">合計 ${Math.max(0, getNextFreeOffset(activeMode.channels) - 1)} ch</span></span>
         <div style="display: flex; gap: 6px;">
           <button type="button" class="btn btn-sm" id="btnDuplicateDmxMode">モード複製</button>
           <button type="button" class="btn btn-sm" id="btnAddDmxMode">+ モード追加</button>
@@ -350,6 +350,46 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
     selectedChannelId = sorted[0].id;
   }
 
+  const addrCounts = new Map();
+  const comboCounts = new Map();
+  for (const ch of sorted) {
+    const start = Number(ch.offset);
+    const bytes = ch.resolution === 2 ? 2 : 1;
+    if (Number.isInteger(start) && start >= 1) {
+      for (let b = 0; b < bytes; b += 1) {
+        addrCounts.set(start + b, (addrCounts.get(start + b) || 0) + 1);
+      }
+    }
+    const sf = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+    const pa = sanitizeGdtfName(sf[0]?.attribute, 'NoFeature');
+    if (pa !== 'NoFeature') {
+      const ct = isCustom && customTree ? resolveCustomChannelTargetNode(project, ch, customTree) : null;
+      const er = isCustom ? ct?.safeName || 'Body' : project ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
+      const key = `${er}::${pa}`;
+      comboCounts.set(key, (comboCounts.get(key) || 0) + 1);
+    }
+  }
+
+  const getChannelIssue = (ch) => {
+    const start = Number(ch.offset);
+    const bytes = ch.resolution === 2 ? 2 : 1;
+    if (!Number.isInteger(start) || start < 1 || start + bytes - 1 > 512) {
+      return 'CH番号が 1〜512 の範囲外です';
+    }
+    for (let b = 0; b < bytes; b += 1) {
+      if ((addrCounts.get(start + b) || 0) > 1) return `CH${start + b} が他のチャンネルと重複しています`;
+    }
+    const sf = [...(ch.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0));
+    if (sf.length === 0) return '機能が未設定です';
+    const pa = sanitizeGdtfName(sf[0]?.attribute, 'NoFeature');
+    if (pa !== 'NoFeature') {
+      const ct = isCustom && customTree ? resolveCustomChannelTargetNode(project, ch, customTree) : null;
+      const er = isCustom ? ct?.safeName || 'Body' : project ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
+      if ((comboCounts.get(`${er}::${pa}`) || 0) > 1) return `同じ部位・属性(${pa})が重複しています`;
+    }
+    return '';
+  };
+
   const masterRowsHtml = sorted
     .map((ch) => {
       const res = ch.resolution === 2 ? 2 : 1;
@@ -365,10 +405,12 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
       const effectiveRole = project && !isCustom ? resolveEffectiveGeometryRole(project, ch.geometryRole) : ch.geometryRole;
       const partLabel = isReserved ? '-' : isCustom ? customTarget?.safeName || 'Body' : effectiveRole || 'beam';
       const isSelected = ch.id === selectedChannelId;
+      const issueMsg = getChannelIssue(ch);
+      const issueDot = issueMsg ? `<span class="ch-issue-dot" title="${escapeXml(issueMsg)}"></span>` : '';
       return `
         <div class="ch-master-row ${isSelected ? 'selected' : ''}" data-select-ch="${escapeXml(ch.id)}" role="button" tabindex="0">
           <span class="mono" style="font-weight: 700;">CH ${chEnd}</span>
-          <span class="ch-master-attr ${isReserved ? 'is-unused' : ''}">${escapeXml(primaryLabel)}</span>
+          <span class="ch-master-attr ${isReserved ? 'is-unused' : ''}">${escapeXml(primaryLabel)}${issueDot}</span>
           <span class="mono ch-master-meta">${res === 2 ? '16bit' : '8bit'}</span>
           <span class="ch-master-meta">${escapeXml(partLabel)}</span>
           <span class="ch-master-actions">
@@ -1112,7 +1154,8 @@ function bindDmxEvents(container, project, activeMode, actions) {
   const findCh = (chId) => activeMode.channels.find((c) => c.id === chId);
   const findFn = (chId, fnId) => findCh(chId)?.functions?.find((f) => f.id === fnId);
 
-  container.querySelectorAll('[data-select-ch]').forEach((row) => {
+  const masterRowEls = [...container.querySelectorAll('[data-select-ch]')];
+  masterRowEls.forEach((row, rIdx) => {
     const activate = () => {
       const chId = row.getAttribute('data-select-ch');
       if (chId && chId !== selectedChannelId) {
@@ -1129,6 +1172,18 @@ function bindDmxEvents(container, project, activeMode, actions) {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         activate();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowDown' ? rIdx + 1 : rIdx - 1;
+        const nextRow = masterRowEls[nextIdx];
+        if (nextRow) {
+          const nextId = nextRow.getAttribute('data-select-ch');
+          if (nextId) {
+            selectedChannelId = nextId;
+            actions.rerenderCurrentStep();
+            container.querySelector(`[data-select-ch="${nextId}"]`)?.focus();
+          }
+        }
       }
     });
   });
@@ -1380,6 +1435,12 @@ function bindDmxEvents(container, project, activeMode, actions) {
   container.querySelectorAll('[data-del-ch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-del-ch');
+      if (selectedChannelId === id) {
+        const sorted = [...(activeMode.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
+        const idx = sorted.findIndex((c) => c.id === id);
+        const neighbor = sorted[idx + 1] || sorted[idx - 1] || null;
+        selectedChannelId = neighbor ? neighbor.id : '';
+      }
       removeChannelFromMode(activeMode, id);
       actions.onSoftChange();
       actions.rerenderCurrentStep();

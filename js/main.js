@@ -390,8 +390,25 @@ function syncMovingControlsVisibility() {
   if (testTiltControlEl) testTiltControlEl.style.display = tiltEnabled ? 'inline-flex' : 'none';
 }
 
+function syncStep4StatusBadge(valRes) {
+  const tab4 = document.querySelector('.step-tab[data-step="4"]');
+  if (!tab4) return;
+  const res = valRes || validateProject(project, totalVertexCount);
+  let badgeHtml = '';
+  if (res.errors.length > 0) {
+    badgeHtml = `<span class="step-status-badge error">${res.errors.length}</span>`;
+  } else if (res.warnings.length > 0) {
+    badgeHtml = `<span class="step-status-badge warn">${res.warnings.length}</span>`;
+  } else {
+    badgeHtml = '<span class="step-status-badge ok">OK</span>';
+  }
+  tab4.innerHTML = `4. 書き出し${badgeHtml}`;
+}
+
 function refreshInspector() {
   if (!inspectorBodyEl) return;
+  const valRes = validateProject(project, totalVertexCount);
+  syncStep4StatusBadge(valRes);
   if (currentInspector === 'xml') {
     const { xml } = buildGdtfDescriptionXml(project);
     inspectorBodyEl.innerHTML = `
@@ -419,7 +436,6 @@ function refreshInspector() {
     return;
   }
 
-  const valRes = validateProject(project, totalVertexCount);
   const statusBadge =
     valRes.errors.length > 0
       ? `<span class="badge badge-danger">エラー ${valRes.errors.length}</span>`

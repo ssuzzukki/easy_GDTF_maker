@@ -255,6 +255,65 @@ body {
   border-bottom: none;
 }
 
+.ch-issue-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  margin-left: 5px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.step-status-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  vertical-align: middle;
+}
+
+.step-status-badge.ok {
+  background: #14281f;
+  color: #7ee0ae;
+  border: 1px solid #2b6b4d;
+}
+
+.step-status-badge.warn {
+  background: #2a2214;
+  color: #f3c46b;
+  border: 1px solid var(--warn);
+}
+
+.step-status-badge.error {
+  background: #2b1818;
+  color: #f8b4b4;
+  border: 1px solid var(--danger);
+}
+
+.ch-master-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.live-filename-preview {
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.live-filename-preview strong {
+  color: var(--text);
+}
+
 .inline-label {
   display: inline-flex;
   align-items: center;

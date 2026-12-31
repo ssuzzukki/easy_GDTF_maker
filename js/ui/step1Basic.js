@@ -4,7 +4,13 @@
  */
 
 import { FIXTURE_TEMPLATES } from '../state/presets.js';
-import { escapeXml } from '../gdtf/sanitize.js';
+import { escapeXml, sanitizeArchiveFileNamePart, sanitizeGdtfName } from '../gdtf/sanitize.js';
+
+function computeExpectedFileName(meta) {
+  const safeMfg = sanitizeArchiveFileNamePart(sanitizeGdtfName(meta?.manufacturer || 'Generic', 'Generic'), 'Generic');
+  const safeName = sanitizeArchiveFileNamePart(sanitizeGdtfName(meta?.name || 'Fixture', 'Fixture'), 'Fixture');
+  return `${safeMfg}@${safeName}.gdtf`;
+}
 
 export function renderStep1(container, project, actions) {
   const { meta, dimensionsMm } = project;
@@ -39,6 +45,9 @@ export function renderStep1(container, project, actions) {
           <span class="field-label">機種名（半角英数字推奨）<span class="req-mark">*</span></span>
           <input type="text" data-bind="meta.name" value="${escapeXml(meta.name)}" placeholder="例: SampleLedPar" />
         </label>
+      </div>
+      <div class="live-filename-preview">
+        出力ファイル名: <strong id="step1FilenamePreview" class="mono">${escapeXml(computeExpectedFileName(meta))}</strong>
       </div>
       ${
         project.templateId === 'custom'
@@ -123,6 +132,8 @@ export function renderStep1(container, project, actions) {
     el.addEventListener('input', () => {
       const path = el.getAttribute('data-bind').split('.');
       setNested(project, path, el.value);
+      const previewEl = container.querySelector('#step1FilenamePreview');
+      if (previewEl) previewEl.textContent = computeExpectedFileName(project.meta);
       actions.onSoftChange();
     });
   });
