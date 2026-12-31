@@ -460,8 +460,11 @@ export function buildGdtfDescriptionXml(project, options = {}) {
   for (const m of modelEntries) {
     const actualSize =
       (modelSizeOverrides instanceof Map ? modelSizeOverrides.get(m.key) : modelSizeOverrides?.[m.key]) || m.sizeM;
+    const lenM = Math.max(0.001, Number.isFinite(Number(actualSize?.x)) ? Number(actualSize.x) : 0.1);
+    const widM = Math.max(0.001, Number.isFinite(Number(actualSize?.y)) ? Number(actualSize.y) : 0.1);
+    const hgtM = Math.max(0.001, Number.isFinite(Number(actualSize?.z)) ? Number(actualSize.z) : 0.1);
     lines.push(
-      `      <Model Name="${escapeXml(m.name)}" Length="${formatFloat(actualSize.x, 4)}" Width="${formatFloat(actualSize.y, 4)}" Height="${formatFloat(actualSize.z, 4)}" PrimitiveType="${escapeXml(m.primitiveType)}" File="${escapeXml(m.file)}" />`,
+      `      <Model Name="${escapeXml(m.name)}" Length="${formatFloat(lenM, 4)}" Width="${formatFloat(widM, 4)}" Height="${formatFloat(hgtM, 4)}" PrimitiveType="${escapeXml(m.primitiveType)}" File="${escapeXml(m.file)}" />`,
     );
   }
   lines.push('    </Models>');
