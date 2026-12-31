@@ -238,6 +238,14 @@ body {
 .ch-master-actions {
   display: inline-flex;
   gap: 3px;
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}
+
+.ch-master-row:hover .ch-master-actions,
+.ch-master-row:focus-within .ch-master-actions,
+.ch-master-row.selected .ch-master-actions {
+  opacity: 1;
 }
 
 .ch-detail-header-label {

@@ -58,6 +58,8 @@ const {
 const { buildGdtfDescriptionXml } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/xmlBuilder.js')).href);
 const { validateProject } = await import(pathToFileURL(path.join(repoDir, 'js/gdtf/validator.js')).href);
 const {
+  convertDmx16To8,
+  convertDmx8To16,
   eulerXyzDegToRot3x3,
   hasInvalidGdtfNameChars,
   sanitizeArchiveFileNamePart,
@@ -1992,5 +1994,38 @@ test('Full .gdtf export -> import round-trip has zero errors for sample_led_par_
   } finally {
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
+  }
+});
+
+test('property invariants: sanitizeGdtfName is idempotent/valid and 8<->16bit DMX conversion is monotonic', () => {
+  const samples = [
+    '',
+    '   ',
+    '!!!$$$???',
+    'Red.Blue!v1',
+    '日本語テスト!@#$%^&*().png',
+    'A_B__C___',
+    'Mode/1 (Pro) [2026]',
+    '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-',
+  ];
+  for (const s of samples) {
+    const once = sanitizeGdtfName(s, 'Fallback');
+    const twice = sanitizeGdtfName(once, 'Fallback');
+    assert.equal(twice, once, `sanitizeGdtfName must be idempotent for ${JSON.stringify(s)}`);
+    assert.equal(hasInvalidGdtfNameChars(once), false, `sanitized output must satisfy Annex C: ${JSON.stringify(once)}`);
+  }
+
+  assert.equal(convertDmx8To16(0), 0);
+  assert.equal(convertDmx8To16(128), 32768);
+  assert.equal(convertDmx8To16(255), 65535);
+  assert.equal(convertDmx16To8(0), 0);
+  assert.equal(convertDmx16To8(32768), 128);
+  assert.equal(convertDmx16To8(65535), 255);
+
+  let prev16 = -1;
+  for (let v = 0; v <= 255; v += 1) {
+    const v16 = convertDmx8To16(v);
+    assert.ok(v16 >= prev16 && v16 >= 0 && v16 <= 65535, `non-monotonic at ${v}: ${v16}`);
+    prev16 = v16;
   }
 });
