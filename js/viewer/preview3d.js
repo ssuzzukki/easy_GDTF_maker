@@ -89,7 +89,14 @@ export class FixturePreview3D {
     this.currentBuildId = 0;
     this.hasInitializedTarget = false;
 
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeRafId = 0;
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.resizeRafId) return;
+      this.resizeRafId = requestAnimationFrame(() => {
+        this.resizeRafId = 0;
+        this.handleResize();
+      });
+    });
     this.resizeObserver.observe(containerEl);
 
     this.animate = this.animate.bind(this);
@@ -629,6 +636,10 @@ export class FixturePreview3D {
 
   dispose() {
     cancelAnimationFrame(this.rafId);
+    if (this.resizeRafId) {
+      cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = 0;
+    }
     this.resizeObserver.disconnect();
     this.controls?.dispose();
     this.disposeGroup(this.fixtureGroup);

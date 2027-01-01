@@ -3,28 +3,24 @@
  * Step 3：ホイール（Color / Gobo）設定 ＋ DMX モード・チャンネル・レンジ分割・ピクセル設定UI
  */
 
-import { FUNCTION_PALETTE, PIXEL_CHANNEL_PRESETS } from '../state/presets.js';
+import { FUNCTION_PALETTE } from '../state/presets.js';
 import {
   buildSpinDirectionChannelSets,
   cloneDmxMode,
   createSimpleChannel,
   createStrobeChannel,
   createWheelChannel,
-  moveWheelSlot,
   removeChannelFromMode,
 } from '../state/projectState.js';
 import { resolveAttributeMeta, searchAttributes } from '../gdtf/attributeResolver.js';
 import {
-  getEffectivePixelCount,
   hasTiltAxis,
   isCustomProject,
   isPixelProject,
-  isWashBarProject,
   resolveCustomChannelTargetNode,
   resolveCustomNodes,
   resolveEffectiveGeometryRole,
 } from '../gdtf/modelBuilder.js';
-import { convertImageFileToGoboPng, generateNumberedGoboDataUrl } from '../gdtf/goboGenerator.js';
 import {
   convertDmx16To8,
   convertDmx8To16,
@@ -32,6 +28,9 @@ import {
   sanitizeGdtfName,
   sanitizeImageDataUrl,
 } from '../gdtf/sanitize.js';
+import { bindWheelEvents, getWheelSlotDisplayInfos, renderWheelsHtml } from './step3/wheelsSection.js';
+import { bindPixelEvents, renderPixelConfigHtml } from './step3/pixelSection.js';
+import { renderRelationsSectionHtml } from './step3/relationsSection.js';
 
 let activeModeIndex = 0;
 let lastRenderedModeIndex = -1;
@@ -122,7 +121,7 @@ export function renderStep3(container, project, actions) {
       <span>下のボタンを押すだけでチャンネルを追加できます。番号と機能が説明書に合っていれば完成です。</span>
     </div>
 
-    ${isPixel ? renderPixelConfigHtml(project, activeMode) : ''}
+    ${isPixel ? renderPixelConfigHtml(project, activeMode, getNextFreeOffset) : ''}
 
     <!-- 1. DMX モード＆チャンネル（最優先で表示） -->
     <div class="section-box">
@@ -264,124 +263,6 @@ export function renderStep3(container, project, actions) {
   container.querySelectorAll('[data-go-step]').forEach((btn) => {
     btn.addEventListener('click', () => actions.goToStep(Number(btn.getAttribute('data-go-step'))));
   });
-}
-
-function renderWheelsHtml(wheels) {
-  if (wheels.length === 0) {
-    return '<p class="hint-text">ホイールは未登録です（Color / Gobo ホイールを使う機材のみ追加してください）。</p>';
-  }
-
-  return wheels
-    .map((w, wIdx) => {
-      let goboNum = 0;
-      const slotsHtml = (w.slots || [])
-        .map((slot, sIdx) => {
-          if (!slot.isOpen && w.type === 'gobo') goboNum += 1;
-          const rawPreviewSrc =
-            w.type === 'gobo' && !slot.isOpen ? slot.imageDataUrl || generateNumberedGoboDataUrl(String(goboNum)) : '';
-          const previewSrc = sanitizeImageDataUrl(rawPreviewSrc);
-
-          return `
-            <div class="wheel-slot-row">
-              <span class="mono" style="color: var(--text-muted);">#${sIdx + 1}</span>
-              <input type="text" data-slot-name="${wIdx}:${sIdx}" value="${escapeXml(slot.name)}" placeholder="スロット名" />
-              ${
-                w.type === 'color'
-                  ? slot.isOpen
-                    ? '<span class="hint-text">Open (白/素通し)</span>'
-                    : `<div style="display: flex; align-items: center; gap: 4px;">
-                        <input type="color" data-slot-color="${wIdx}:${sIdx}" value="${escapeXml(slot.colorHex || '#ffffff')}" />
-                        <span class="mono" style="font-size: 11px;">${escapeXml(slot.colorHex || '#ffffff')}</span>
-                       </div>`
-                  : slot.isOpen
-                    ? '<span class="hint-text">Open (素通し)</span>'
-                    : `<div style="display: flex; align-items: center; gap: 6px;">
-                        <img class="gobo-thumb" src="${escapeXml(previewSrc)}" alt="gobo" />
-                        <label class="btn btn-sm">
-                          画像
-                          <input type="file" accept="image/*" data-gobo-img="${wIdx}:${sIdx}" hidden />
-                        </label>
-                        ${
-                          slot.imageDataUrl
-                            ? `<button type="button" class="btn btn-sm" data-gobo-clear="${wIdx}:${sIdx}">番号に戻す</button>`
-                            : ''
-                        }
-                       </div>`
-              }
-              <span class="hint-text">${slot.isOpen ? 'Open' : w.type === 'gobo' && !slot.imageDataUrl ? `自動番号(${goboNum})` : ''}</span>
-              <span style="display: inline-flex; gap: 3px;">
-                <button type="button" class="btn btn-sm" data-move-slot="${wIdx}:${sIdx}:up" title="上へ">↑</button>
-                <button type="button" class="btn btn-sm" data-move-slot="${wIdx}:${sIdx}:down" title="下へ">↓</button>
-                <button type="button" class="btn btn-sm btn-danger" data-del-slot="${wIdx}:${sIdx}">削除</button>
-              </span>
-            </div>
-          `;
-        })
-        .join('');
-
-      return `
-        <div class="dmx-channel-card">
-          <div class="dmx-channel-head">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span class="badge">${w.type === 'color' ? 'Color Wheel' : 'Gobo Wheel'}</span>
-              <input type="text" data-wheel-name="${wIdx}" value="${escapeXml(w.name)}" style="width: 140px;" />
-            </div>
-            <div style="display: flex; gap: 4px;">
-              <button type="button" class="btn btn-sm" data-add-slot="${wIdx}:open">+ Open</button>
-              <button type="button" class="btn btn-sm" data-add-slot="${wIdx}:normal">+ スロット追加</button>
-              <button type="button" class="btn btn-sm btn-danger" data-del-wheel="${wIdx}">ホイール削除</button>
-            </div>
-          </div>
-          <div class="dmx-channel-body">${slotsHtml}</div>
-        </div>
-      `;
-    })
-    .join('');
-}
-
-function renderPixelConfigHtml(project, activeMode) {
-  const cfg = project.pixelConfig;
-  const isWashBar = isWashBarProject(project);
-  const pixelCount = getEffectivePixelCount(project);
-  const maxCount = isWashBar ? 64 : 300;
-  const commonEnd = getNextFreeOffset(activeMode.channels) - 1;
-  const pxChCount = (cfg.pixelChannels || []).length;
-  const totalCh = commonEnd + pixelCount * pxChCount;
-  const outputMode = cfg.outputMode === 'direct_beams' ? 'direct_beams' : 'reference';
-
-  return `
-    <div class="section-box">
-      <h2 class="section-title">${isWashBar ? 'LEDウォッシャーバー ピクセル展開設定' : 'LEDテープ ピクセル展開設定'}</h2>
-      <div class="form-grid-3">
-        <label class="field">
-          <span class="field-label">${isWashBar ? 'レンズ / セル数' : 'ピクセル数'}</span>
-          <input type="number" min="1" max="${maxCount}" id="step3PixelCount" value="${pixelCount}" />
-        </label>
-        <label class="field">
-          <span class="field-label">1ピクセルあたりのチャンネル構成</span>
-          <select id="step3PixelPreset">
-            ${PIXEL_CHANNEL_PRESETS.map(
-              (p) => `<option value="${p.id}" ${cfg.presetId === p.id ? 'selected' : ''}>${p.label}</option>`,
-            ).join('')}
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">GDTF ピクセル出力方式</span>
-          <select id="step3PixelOutputMode">
-            <option value="reference" ${outputMode === 'reference' ? 'selected' : ''}>標準 (GeometryReference / 軽量)</option>
-            <option value="direct_beams" ${outputMode === 'direct_beams' ? 'selected' : ''}>個別 Beam 直接展開 (MagicVis 向け)</option>
-          </select>
-        </label>
-      </div>
-      <p class="hint-text" style="margin-top: 8px;">
-        合計チャンネル数: <strong class="mono">${totalCh}ch</strong>
-        （共通 ${commonEnd}ch ＋ ${pixelCount}ピクセル × ${pxChCount}ch）
-        ${totalCh > 512 ? '<span style="color: var(--warn);"> ※ 512ch を超えています</span>' : ''}
-        ${pixelCount > 86 ? '<br><span style="color: var(--warn);">※ 87 ピクセル以上は MagicVis 等で個別描画されない場合があります（例: 50px × 2 台に分割）。</span>' : ''}
-        ${outputMode === 'direct_beams' ? '<br>※ 各ピクセルをモデル無しの個別 &lt;Beam&gt; として Body/Head 直下に展開します。' : ''}
-      </p>
-    </div>
-  `;
 }
 
 function renderChannelsHtml(channels, wheels, flags, project = null) {
@@ -601,33 +482,6 @@ function renderChannelsHtml(channels, wheels, flags, project = null) {
     </div>
     ${detailCardHtml}
   `;
-}
-
-function getWheelSlotDisplayInfos(wheel) {
-  let goboNum = 0;
-  return (wheel?.slots || []).map((slot, idx) => {
-    const slotIndex = idx + 1;
-    if (!slot.isOpen && wheel.type === 'gobo') goboNum += 1;
-    const rawThumb =
-      wheel.type === 'gobo' && !slot.isOpen
-        ? slot.imageDataUrl || generateNumberedGoboDataUrl(String(goboNum))
-        : '';
-    const thumbSrc = sanitizeImageDataUrl(rawThumb);
-    const label = slot.isOpen
-      ? `#${slotIndex} Open`
-      : wheel.type === 'gobo'
-        ? `#${slotIndex} ${slot.name || `Gobo ${goboNum}`} (番号${goboNum})`
-        : `#${slotIndex} ${slot.name || `Color ${slotIndex}`}`;
-    return {
-      slot,
-      slotIndex,
-      goboNum,
-      thumbSrc,
-      label,
-      isOpen: Boolean(slot.isOpen),
-      colorHex: slot.colorHex || '#ffffff',
-    };
-  });
 }
 
 function renderFunctionRow(ch, fn, fIdx, sortedFuncs, wheels, modeChannels = []) {
@@ -894,208 +748,6 @@ function getNextFreeOffset(channels) {
     if (end > maxCh) maxCh = end;
   }
   return maxCh + 1;
-}
-
-function bindWheelEvents(container, project, actions) {
-  const addWheel = (type) => {
-    const count = (project.wheels || []).filter((w) => w.type === type).length + 1;
-    const id = `wheel_${type}_${Date.now().toString(36)}`;
-    project.wheels.push({
-      id,
-      name: type === 'color' ? `ColorWheel${count}` : `GoboWheel${count}`,
-      type,
-      slots:
-        type === 'color'
-          ? [
-              { id: `${id}_0`, isOpen: true, name: 'Open', colorHex: '#ffffff' },
-              { id: `${id}_1`, isOpen: false, name: 'Red', colorHex: '#ff2222' },
-            ]
-          : [
-              { id: `${id}_0`, isOpen: true, name: 'Open', imageDataUrl: '', isCustomImage: false },
-              { id: `${id}_1`, isOpen: false, name: 'Gobo 1', imageDataUrl: '', isCustomImage: false },
-            ],
-    });
-    actions.onSoftChange();
-    actions.rerenderCurrentStep();
-  };
-
-  container.querySelector('#btnAddColorWheel')?.addEventListener('click', () => addWheel('color'));
-  container.querySelector('#btnAddGoboWheel')?.addEventListener('click', () => addWheel('gobo'));
-
-  container.querySelectorAll('[data-wheel-name]').forEach((el) => {
-    el.addEventListener('input', () => {
-      const idx = Number(el.getAttribute('data-wheel-name'));
-      project.wheels[idx].name = el.value;
-      actions.onSoftChange();
-    });
-    el.addEventListener('change', () => {
-      actions.rerenderCurrentStep();
-    });
-  });
-
-  container.querySelectorAll('[data-del-wheel]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.getAttribute('data-del-wheel'));
-      const [removedWheel] = project.wheels.splice(idx, 1);
-      if (removedWheel) {
-        for (const mode of project.dmxModes || []) {
-          for (const ch of mode.channels || []) {
-            for (const fn of ch.functions || []) {
-              if (fn.wheelId === removedWheel.id) {
-                fn.wheelId = '';
-                fn.autoSplitWheel = false;
-                fn.channelSets = [];
-              }
-            }
-          }
-        }
-      }
-      actions.onSoftChange();
-      actions.rerenderCurrentStep();
-    });
-  });
-
-  container.querySelectorAll('[data-add-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [wIdxStr, kind] = btn.getAttribute('data-add-slot').split(':');
-      const w = project.wheels[Number(wIdxStr)];
-      const isOpen = kind === 'open';
-      if (w.type === 'color') {
-        w.slots.push({
-          id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-          isOpen,
-          name: isOpen ? 'Open' : `Color ${w.slots.length}`,
-          colorHex: isOpen ? '#ffffff' : '#ffcc00',
-        });
-      } else {
-        const goboIdx = w.slots.filter((s) => !s.isOpen).length + 1;
-        w.slots.push({
-          id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-          isOpen,
-          name: isOpen ? 'Open' : `Gobo ${goboIdx}`,
-          imageDataUrl: '',
-          isCustomImage: false,
-        });
-      }
-      actions.onSoftChange();
-      actions.rerenderCurrentStep();
-    });
-  });
-
-  container.querySelectorAll('[data-move-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [wIdxStr, sIdxStr, dir] = btn.getAttribute('data-move-slot').split(':');
-      if (moveWheelSlot(project, Number(wIdxStr), Number(sIdxStr), dir)) {
-        actions.onSoftChange();
-        actions.rerenderCurrentStep();
-      }
-    });
-  });
-
-  container.querySelectorAll('[data-del-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [wIdx, sIdx] = btn.getAttribute('data-del-slot').split(':').map(Number);
-      const wheel = project.wheels[wIdx];
-      if (!wheel) return;
-      wheel.slots.splice(sIdx, 1);
-      const deletedSlotNum = sIdx + 1;
-      for (const mode of project.dmxModes || []) {
-        for (const ch of mode.channels || []) {
-          for (const fn of ch.functions || []) {
-            if (fn.wheelId !== wheel.id || !Array.isArray(fn.channelSets)) continue;
-            fn.channelSets = fn.channelSets
-              .filter((cs) => Number(cs.wheelSlotIndex) !== deletedSlotNum)
-              .map((cs) => {
-                const idx = Number(cs.wheelSlotIndex);
-                if (Number.isInteger(idx) && idx > deletedSlotNum) {
-                  return { ...cs, wheelSlotIndex: idx - 1 };
-                }
-                return cs;
-              });
-          }
-        }
-      }
-      actions.onSoftChange();
-      actions.rerenderCurrentStep();
-    });
-  });
-
-  container.querySelectorAll('[data-slot-name]').forEach((el) => {
-    el.addEventListener('input', () => {
-      const [wIdx, sIdx] = el.getAttribute('data-slot-name').split(':').map(Number);
-      project.wheels[wIdx].slots[sIdx].name = el.value;
-      actions.onSoftChange();
-    });
-  });
-
-  container.querySelectorAll('[data-slot-color]').forEach((el) => {
-    el.addEventListener('input', () => {
-      const [wIdx, sIdx] = el.getAttribute('data-slot-color').split(':').map(Number);
-      project.wheels[wIdx].slots[sIdx].colorHex = el.value;
-      actions.onSoftChange();
-    });
-  });
-
-  container.querySelectorAll('[data-gobo-img]').forEach((input) => {
-    input.addEventListener('change', async () => {
-      const [wIdx, sIdx] = input.getAttribute('data-gobo-img').split(':').map(Number);
-      const file = input.files?.[0];
-      if (!file) return;
-      try {
-        const pngDataUrl = await convertImageFileToGoboPng(file);
-        project.wheels[wIdx].slots[sIdx].imageDataUrl = pngDataUrl;
-        project.wheels[wIdx].slots[sIdx].isCustomImage = true;
-        actions.onSoftChange();
-        actions.rerenderCurrentStep();
-      } catch (err) {
-        actions.showToast(err.message);
-      } finally {
-        input.value = '';
-      }
-    });
-  });
-
-  container.querySelectorAll('[data-gobo-clear]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [wIdx, sIdx] = btn.getAttribute('data-gobo-clear').split(':').map(Number);
-      project.wheels[wIdx].slots[sIdx].imageDataUrl = '';
-      project.wheels[wIdx].slots[sIdx].isCustomImage = false;
-      actions.onSoftChange();
-      actions.rerenderCurrentStep();
-    });
-  });
-}
-
-function bindPixelEvents(container, project, actions) {
-  const isWashBar = isWashBarProject(project);
-  const maxCount = isWashBar ? 64 : 300;
-  container.querySelector('#step3PixelCount')?.addEventListener('input', (e) => {
-    const val = Math.max(1, Math.min(maxCount, Math.round(Number(e.target.value) || 1)));
-    project.pixelConfig.pixelCount = val;
-    if (isWashBar && project.washConfig) {
-      project.washConfig.lensCount = val;
-    }
-    actions.onGeometryOrDataChange();
-  });
-
-  container.querySelector('#step3PixelPreset')?.addEventListener('change', (e) => {
-    const preset = PIXEL_CHANNEL_PRESETS.find((p) => p.id === e.target.value) || PIXEL_CHANNEL_PRESETS[0];
-    project.pixelConfig.presetId = preset.id;
-    project.pixelConfig.pixelChannels = preset.attributes.map((attr) => ({
-      attribute: attr,
-      label: attr,
-      defaultVal: 255,
-      highlightVal: 255,
-    }));
-    actions.onGeometryOrDataChange();
-    actions.rerenderCurrentStep();
-  });
-
-  container.querySelector('#step3PixelOutputMode')?.addEventListener('change', (e) => {
-    project.pixelConfig.outputMode = e.target.value === 'direct_beams' ? 'direct_beams' : 'reference';
-    actions.onSoftChange();
-    actions.rerenderCurrentStep();
-  });
 }
 
 function bindDmxEvents(container, project, activeMode, actions) {
@@ -2020,52 +1672,6 @@ function bindDmxEvents(container, project, activeMode, actions) {
       }
     });
   });
-}
-
-function renderRelationsSectionHtml(activeMode) {
-  const relations = Array.isArray(activeMode?.relations) ? activeMode.relations : [];
-  const sortedChs = [...(activeMode?.channels || [])].sort((a, b) => (a.offset || 0) - (b.offset || 0));
-  const chOptions = (selectedId) =>
-    sortedChs
-      .map((c) => {
-        const attr = [...(c.functions || [])].sort((a, b) => (a.dmxFrom ?? 0) - (b.dmxFrom ?? 0))[0]?.attribute || 'Func';
-        return `<option value="${escapeXml(c.id)}" ${c.id === selectedId ? 'selected' : ''}>CH${c.offset} (${escapeXml(attr)})</option>`;
-      })
-      .join('');
-
-  return `
-    <details class="advanced-fold" ${relations.length > 0 ? 'open' : ''} style="margin-top: 12px;">
-      <summary>
-        高度な連動設定: Relations (Multiply / Override) — ${relations.length} 件
-      </summary>
-      <div class="advanced-fold-body">
-      <p class="hint-text" style="margin-top: 0;">Master チャンネルの値で Follower 機能を乗算（Multiply）または上書き（Override）します。</p>
-      <div style="margin-bottom: 6px;">
-        <button type="button" class="btn btn-sm" id="btnAddRelation">+ Relation 追加</button>
-      </div>
-      ${relations
-        .map(
-          (rel) => `
-        <div class="channelset-row">
-          <input type="text" data-rel-name="${escapeXml(rel.id)}" value="${escapeXml(rel.name || '')}" placeholder="Relation名" style="width: 120px;" />
-          <label class="inline-label">Master:
-            <select data-rel-master="${escapeXml(rel.id)}" class="select-compact">${chOptions(rel.masterChannelId)}</select>
-          </label>
-          <label class="inline-label">Follower:
-            <select data-rel-follower="${escapeXml(rel.id)}" class="select-compact">${chOptions(rel.followerChannelId)}</select>
-          </label>
-          <select data-rel-type="${escapeXml(rel.id)}" class="select-compact">
-            <option value="Multiply" ${rel.type !== 'Override' ? 'selected' : ''}>Multiply</option>
-            <option value="Override" ${rel.type === 'Override' ? 'selected' : ''}>Override</option>
-          </select>
-          <button type="button" class="btn btn-sm btn-danger" data-del-rel="${escapeXml(rel.id)}" title="削除">×</button>
-        </div>
-      `,
-        )
-        .join('')}
-      </div>
-    </details>
-  `;
 }
 
 function renderAttrSearchResults(container, project, activeMode, actions) {

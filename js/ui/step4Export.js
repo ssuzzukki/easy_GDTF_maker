@@ -15,6 +15,8 @@ import {
   sanitizeImageDataUrl,
 } from '../gdtf/sanitize.js';
 
+let isXmlFoldOpen = false;
+
 export function renderStep4(container, project, actions, totalVertexCount = 0) {
   const result = validateProject(project, totalVertexCount);
   const modeCount = (project.dmxModes || []).length;
@@ -122,7 +124,7 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
       </div>
     </details>
 
-    <details class="advanced-fold" id="step4XmlFold" style="margin-bottom: 14px;">
+    <details class="advanced-fold" id="step4XmlFold" ${isXmlFoldOpen ? 'open' : ''} style="margin-bottom: 14px;">
       <summary>description.xml プレビュー / コピー（上級者向け）</summary>
       <div class="advanced-fold-body">
         <div class="inspector-toolbar">
@@ -224,8 +226,10 @@ export function renderStep4(container, project, actions, totalVertexCount = 0) {
     xmlPre.textContent = cachedXml;
   };
   xmlFold?.addEventListener('toggle', () => {
-    if (xmlFold.open) populateXml();
+    isXmlFoldOpen = Boolean(xmlFold.open);
+    if (isXmlFoldOpen) populateXml();
   });
+  if (isXmlFoldOpen) populateXml();
   container.querySelector('#btnCopyStep4Xml')?.addEventListener('click', async () => {
     if (!cachedXml) populateXml();
     try {
